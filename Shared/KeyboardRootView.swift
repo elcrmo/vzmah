@@ -24,6 +24,7 @@ struct FieldTraits {
 /// The whole keyboard. The extension shows it, and so does the app's try-out field.
 final class KeyboardRootView: UIInputView {
     var onGlobe: (() -> Void)?
+    var onDismiss: (() -> Void)?
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
     var traits = FieldTraits() { didSet { applyOptions() } }
 
@@ -38,6 +39,8 @@ final class KeyboardRootView: UIInputView {
     private var height: NSLayoutConstraint!
     /// The field reports our own edits back to us half way through; those are ignored.
     private var isEditing = false
+    /// Shown in the bar until the next key.
+    private var message: String?
 
     init(target: TextTarget) {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -99,12 +102,14 @@ final class KeyboardRootView: UIInputView {
 
     func fieldChanged() {
         guard !isEditing else { return }
+        message = nil
         engine.contextChanged()
         refresh()
     }
 
     private func edit(_ action: (Engine) -> Void) {
         isEditing = true
+        message = nil
         action(engine)
         isEditing = false
         refresh()
@@ -112,7 +117,7 @@ final class KeyboardRootView: UIInputView {
 
     private func refresh() {
         keys.shift = engine.shift
-        bar.show(engine.bar, notice: engine.notice)
+        bar.show(engine.bar, notice: message ?? engine.notice)
     }
 
     private func applyOptions() {
@@ -191,11 +196,14 @@ extension KeyboardRootView: KeysViewDelegate {
     }
 
     func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key) {
-        if key.kind == .space, swipe == .left || swipe == .right {
-            edit { $0.switchLanguage() }
-            options.language = engine.language
-            rebuildLayout()
-            return
+        switch (key.kind, swipe) {
+        case (.space, .left), (.space, .right), (.shift, .up): return switchLanguage()
+        case (.shift, .right): return show(.numbers)
+        case (.shift, .down), (.page, .down): onGlobe?(); return
+        case (.page, .right): return show(page == .letters ? .numbers : .letters)
+        case (.backspace, .up): return edit { $0.enter() }
+        case (.backspace, .down): onDismiss?(); return
+        default: break
         }
         switch swipe {
         case .right:
@@ -209,5 +217,25 @@ extension KeyboardRootView: KeysViewDelegate {
 
     func keysViewLockedShift(_ view: KeysView) { edit { $0.lockShift() } }
 
-    func keysViewHeldPageKey(_ view: KeysView) { showSettings() }
+    func keysView(_ view: KeysView, held key: Key) {
+        guard key.kind == .shift else { return showSettings() }
+        options.autocorrects.toggle()
+        applyOptions()
+        message = options.autocorrects ? "Автокоррекция включена" : "Автокоррекция выключена"
+        refresh()
+    }
+
+    func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int) {
+        edit { engine in
+            for _ in 0 ..< abs(rows) { engine.moveCursorVertically(down: rows > 0) }
+            if columns != 0 { engine.moveCursor(by: columns) }
+        }
+    }
+
+    private func switchLanguage() {
+        edit { $0.switchLanguage() }
+        options.language = engine.language
+        page = .letters
+        rebuildLayout()
+    }
 }

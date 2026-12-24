@@ -3,9 +3,12 @@ import Foundation
 /// The text field being edited. UITextDocumentProxy on the phone, a string in tests.
 public protocol TextTarget: AnyObject {
     var textBeforeCursor: String { get }
+    var textAfterCursor: String { get }
     var hasSelection: Bool { get }
     func insert(_ text: String)
     func deleteBackward()
+    /// Positive moves forward.
+    func moveCursor(by characters: Int)
 }
 
 public enum ShiftState: Equatable { case off, on, locked }
@@ -228,6 +231,42 @@ public final class Engine {
             state = .idle
         }
         finish()
+    }
+
+    // MARK: Cursor
+
+    public func moveCursor(by characters: Int) {
+        notice = nil
+        let limit = characters < 0 ? target.textBeforeCursor.count : target.textAfterCursor.count
+        // The field shows only some of its text, so an empty side may still have a line break to cross.
+        let steps = max(min(abs(characters), limit), 1)
+        target.moveCursor(by: characters < 0 ? -steps : steps)
+        state = .idle
+        finish()
+    }
+
+    /// Fields do not tell where lines wrap, so long lines are taken as `columns` wide.
+    public func moveCursorVertically(down: Bool, columns: Int = 34) {
+        moveCursor(by: down ? Self.offsetDown(target.textBeforeCursor, target.textAfterCursor, columns)
+                            : -Self.offsetUp(target.textBeforeCursor, columns))
+    }
+
+    private static func offsetUp(_ before: String, _ columns: Int) -> Int {
+        let lines = before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let column = lines[lines.count - 1].count
+        if column >= columns || lines.count < 2 { return columns }
+        let previous = lines[lines.count - 2].count
+        // The last visual row of the line above.
+        let lastRow = previous % columns
+        return column + 1 + max(lastRow - column, 0)
+    }
+
+    private static func offsetDown(_ before: String, _ after: String, _ columns: Int) -> Int {
+        let column = (before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last?.count ?? 0) % columns
+        let lines = after.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        let rest = lines[0].count
+        if column + rest >= columns || lines.count < 2 { return columns }
+        return rest + 1 + min(column, lines[1].count)
     }
 
     // MARK: Editing

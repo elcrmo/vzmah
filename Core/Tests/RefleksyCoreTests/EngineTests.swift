@@ -152,6 +152,30 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "мир Я".replacingOccurrences(of: "Я", with: e.shift == .off ? "Я" : "я"))
     }
 
+    func testCursorMovesAndTypingContinuesThere() {
+        let e = makeEngine(field)
+        e.typeWord("привет"); e.space(); e.typeWord("мир")
+        e.moveCursor(by: -4)
+        XCTAssertEqual(field.textBeforeCursor, "Привет")
+        e.moveCursor(by: 100)
+        XCTAssertEqual(field.textBeforeCursor, "Привет мир")
+        e.moveCursor(by: 1)
+        XCTAssertEqual(field.textBeforeCursor, "Привет мир")
+    }
+
+    func testCursorMovesBetweenLinesKeepingColumn() {
+        let e = makeEngine(field)
+        field.textBeforeCursor = "первая\nвторая\nтр"
+        e.moveCursorVertically(down: false)
+        XCTAssertEqual(field.textBeforeCursor, "первая\nвт")
+        e.moveCursorVertically(down: false)
+        XCTAssertEqual(field.textBeforeCursor, "пе")
+        e.moveCursorVertically(down: true)
+        XCTAssertEqual(field.textBeforeCursor, "первая\nвт")
+        e.moveCursorVertically(down: true)
+        XCTAssertEqual(field.textBeforeCursor, "первая\nвторая\nтр")
+    }
+
     func testBarChoice() {
         let e = makeEngine(field)
         e.typeWord("превет")

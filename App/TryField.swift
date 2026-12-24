@@ -12,9 +12,19 @@ struct TryField: UIViewRepresentable {
                   let before = field.textRange(from: field.beginningOfDocument, to: range.start) else { return "" }
             return field.text(in: before) ?? ""
         }
+        var textAfterCursor: String {
+            guard let field, let range = field.selectedTextRange,
+                  let after = field.textRange(from: range.end, to: field.endOfDocument) else { return "" }
+            return field.text(in: after) ?? ""
+        }
         var hasSelection: Bool { (field?.selectedRange.length ?? 0) > 0 }
         func insert(_ text: String) { field?.insertText(text) }
         func deleteBackward() { field?.deleteBackward() }
+        func moveCursor(by characters: Int) {
+            guard let field, let range = field.selectedTextRange,
+                  let place = field.position(from: range.start, offset: characters) else { return }
+            field.selectedTextRange = field.textRange(from: place, to: place)
+        }
 
         func textViewDidChange(_ textView: UITextView) { keyboard?.fieldChanged() }
         func textViewDidChangeSelection(_ textView: UITextView) { keyboard?.fieldChanged() }
@@ -29,6 +39,7 @@ struct TryField: UIViewRepresentable {
         context.coordinator.field = field
         let keyboard = KeyboardRootView(target: context.coordinator)
         context.coordinator.keyboard = keyboard
+        keyboard.onDismiss = { [weak field] in field?.resignFirstResponder() }
         // The simulator check uses this to show the installed keyboard extension instead.
         if !ProcessInfo.processInfo.arguments.contains("--system-keyboard") { field.inputView = keyboard }
         field.delegate = context.coordinator

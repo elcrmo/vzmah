@@ -6,8 +6,10 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, picked alternate: Character)
     func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key)
     func keysViewLockedShift(_ view: KeysView)
-    /// The "123" key was held.
-    func keysViewHeldPageKey(_ view: KeysView)
+    /// Shift or a page key was held.
+    func keysView(_ view: KeysView, held key: Key)
+    /// A finger held still and then moved: whole steps since the last call.
+    func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int)
 }
 
 /// Draws the keys and turns touches into taps, swipes and holds.
@@ -30,6 +32,10 @@ final class KeysView: UIView {
         /// The touch already did its job, so lifting the finger does nothing.
         var isSpent = false
         var timer: Timer?
+        /// Set once the finger has rested long enough to move the cursor.
+        var isHeld = false
+        /// Where the last cursor step was counted from.
+        var cursorOrigin: CGPoint?
         init(key: Key, start: CGPoint) {
             self.key = key
             self.start = start
@@ -76,6 +82,10 @@ final class KeysView: UIView {
             guard let track = tracks[touch], !track.isSpent else { continue }
             let before = track.swipe
             track.current = touch.location(in: self)
+            if track.isHeld {
+                moveCursor(track)
+                continue
+            }
             if track.swipe != before, !track.showsAlternate {
                 track.timer?.invalidate()
                 if track.swipe == .left, track.key.kind != .space {
@@ -85,9 +95,39 @@ final class KeysView: UIView {
                         self.delegate?.keysView(self, swiped: .left, from: track.key)
                     }
                 }
+                if track.swipe == .up, case .character(let c) = track.key.kind {
+                    // Keep holding after a swipe up to repeat the character.
+                    repeatAction(track, after: 0.45, every: 0.09) { [weak self] in
+                        guard let self else { return }
+                        self.delegate?.keysView(self, picked: c)
+                    }
+                }
                 setNeedsDisplay()
             }
         }
+    }
+
+    private func moveCursor(_ track: Track) {
+        let step = CGSize(width: 9, height: 24)
+        if track.cursorOrigin == nil {
+            guard hypot(track.current.x - track.start.x, track.current.y - track.start.y) > 12 else { return }
+            track.cursorOrigin = track.current
+            track.showsAlternate = false
+            setNeedsDisplay()
+        }
+        guard var origin = track.cursorOrigin else { return }
+        let columns = Int((track.current.x - origin.x) / step.width)
+        let rows = Int((track.current.y - origin.y) / step.height)
+        guard columns != 0 || rows != 0 else { return }
+        // One direction at a time, so that a slightly slanted drag does not jump lines.
+        if rows != 0 {
+            origin = CGPoint(x: track.current.x, y: origin.y + CGFloat(rows) * step.height)
+            delegate?.keysView(self, movedCursorBy: 0, rows: rows)
+        } else {
+            origin.x += CGFloat(columns) * step.width
+            delegate?.keysView(self, movedCursorBy: columns, rows: 0)
+        }
+        track.cursorOrigin = origin
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -114,6 +154,7 @@ final class KeysView: UIView {
         track.timer?.invalidate()
         guard !track.isSpent else { return }
         track.isSpent = true
+        if track.cursorOrigin != nil { return }
         if track.showsAlternate, let alternate = track.key.alternate {
             delegate?.keysView(self, picked: alternate)
         } else if let swipe = track.swipe {
@@ -139,17 +180,22 @@ final class KeysView: UIView {
                 guard let self else { return }
                 self.delegate?.keysView(self, tapped: track.key, at: nil)
             }
-        } else if case .page = track.key.kind {
+            return
+        }
+        switch track.key.kind {
+        case .shift, .page:
             track.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 track.isSpent = true
-                self.delegate?.keysViewHeldPageKey(self)
+                self.delegate?.keysView(self, held: track.key)
             }
-        } else if track.key.alternate != nil {
+        case .character, .space:
             track.timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
-                track.showsAlternate = true
+                track.isHeld = true
+                track.showsAlternate = track.key.alternate != nil
                 self?.setNeedsDisplay()
             }
+        case .backspace, .enter, .globe: break
         }
     }
 
