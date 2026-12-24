@@ -6,6 +6,8 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, picked alternate: Character)
     func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key)
     func keysViewLockedShift(_ view: KeysView)
+    /// The "123" key was held.
+    func keysViewHeldPageKey(_ view: KeysView)
 }
 
 /// Draws the keys and turns touches into taps, swipes and holds.
@@ -136,6 +138,12 @@ final class KeysView: UIView {
             repeatAction(track, after: 0.4, every: 0.09) { [weak self] in
                 guard let self else { return }
                 self.delegate?.keysView(self, tapped: track.key, at: nil)
+            }
+        } else if case .page = track.key.kind {
+            track.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                track.isSpent = true
+                self.delegate?.keysViewHeldPageKey(self)
             }
         } else if track.key.alternate != nil {
             track.timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in

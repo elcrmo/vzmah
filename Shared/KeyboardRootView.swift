@@ -76,7 +76,6 @@ final class KeyboardRootView: UIInputView {
             keys.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         keys.delegate = self
-        bar.onSettings = { [weak self] in self?.showSettings() }
         bar.onPick = { [weak self] index in self?.edit { $0.choose(index) } }
     }
 
@@ -209,4 +208,6 @@ extension KeyboardRootView: KeysViewDelegate {
     }
 
     func keysViewLockedShift(_ view: KeysView) { edit { $0.lockShift() } }
+
+    func keysViewHeldPageKey(_ view: KeysView) { showSettings() }
 }
