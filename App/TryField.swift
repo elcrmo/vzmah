@@ -29,7 +29,8 @@ struct TryField: UIViewRepresentable {
         context.coordinator.field = field
         let keyboard = KeyboardRootView(target: context.coordinator)
         context.coordinator.keyboard = keyboard
-        field.inputView = keyboard
+        // The simulator check uses this to show the installed keyboard extension instead.
+        if !ProcessInfo.processInfo.arguments.contains("--system-keyboard") { field.inputView = keyboard }
         field.delegate = context.coordinator
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { field.becomeFirstResponder() }
         return field

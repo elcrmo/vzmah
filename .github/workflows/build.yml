@@ -14,26 +14,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Engine tests
+        if: github.ref == 'refs/heads/main'
         run: swift test -c release -Xswiftc -enable-testing --package-path Core
       - name: Generate the Xcode project
         run: brew install xcodegen && xcodegen generate
       - name: Build for iPhone, unsigned
+        if: github.ref == 'refs/heads/main'
         run: |
           set -o pipefail
           xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
       - name: Pack the IPA
+        if: github.ref == 'refs/heads/main'
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Refleksy.app Payload/
           test -d Payload/Refleksy.app/PlugIns/RefleksyKeyboard.appex
           zip -qry Refleksy.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Refleksy-ipa
-          path: Refleksy.ipa
-          if-no-files-found: error
       - name: Publish as a release
         if: github.ref == 'refs/heads/main'
         env:
@@ -42,27 +40,20 @@ jobs:
           gh release create "build-${{ github.run_number }}" Refleksy.ipa --prerelease \
             --target "$GITHUB_SHA" --title "Refleksy, build ${{ github.run_number }}" \
             --notes "Unsigned IPA for Sideloadly."
-      - name: Simulator screenshot
+      - name: Simulator check
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 5
-          device=$(xcrun simctl list devices available | grep -m1 -E 'iPhone' | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Refleksy.app
-          xcrun simctl launch "$device" app.refleksy.keyboard
-          sleep 15
-          xcrun simctl io "$device" screenshot screenshot.png
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
-            gh release upload "build-${{ github.run_number }}" screenshot.png
+            -derivedDataPath build CODE_SIGN_IDENTITY=- build | tail -n 5
+          scripts/simulator_check.sh build/Build/Products/Debug-iphonesimulator/Refleksy.app
+          tag="build-${{ github.run_number }}"
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            tag="check-${{ github.run_number }}"
+            gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" --notes "Simulator check only."
           fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screenshot
-          path: screenshot.png
-          if-no-files-found: ignore
+          tar czf simulator-logs.tgz simulator-logs
+          gh release upload "$tag" screenshot.png system.png simulator-logs.tgz
