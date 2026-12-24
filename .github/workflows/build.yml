@@ -8,10 +8,7 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 permissions:
-  contents: write
-env:
-  GH_TOKEN: ${{ github.token }}
-  TAG: build-${{ github.run_number }}
+  contents: read
 jobs:
   engine:
     runs-on: ubuntu-latest
@@ -34,14 +31,17 @@ jobs:
           xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
-      - name: Pack and publish
+      - name: Pack
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Refleksy.app Payload/
           test -d Payload/Refleksy.app/PlugIns/RefleksyKeyboard.appex
           zip -qry Refleksy.ipa Payload
-          scripts/ensure_release.sh "$TAG"
-          gh release upload "$TAG" Refleksy.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Refleksy-ipa
+          path: Refleksy.ipa
+          if-no-files-found: error
 
   # Slow (about 25 minutes), so only on request: put [simulator] in the commit message.
   simulator:
@@ -51,5 +51,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/generate_project.sh
-      - run: scripts/ensure_release.sh "$TAG"
-      - run: scripts/simulator_check.sh "$TAG"
+      - run: scripts/simulator_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-check
+          path: |
+            system.png
+            sample.txt
+            test.log
