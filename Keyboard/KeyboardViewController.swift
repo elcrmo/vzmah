@@ -20,7 +20,14 @@ final class KeyboardViewController: UIInputViewController {
         target = ProxyTarget(self)
         keyboard = KeyboardRootView(target: target)
         keyboard.onGlobe = { [weak self] in self?.advanceToNextInputMode() }
-        inputView = keyboard
+        // The controller keeps its own input view: replacing it leaves the keyboard blank.
+        view.addSubview(keyboard)
+        NSLayoutConstraint.activate([
+            keyboard.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            keyboard.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            keyboard.topAnchor.constraint(equalTo: view.topAnchor),
+            keyboard.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -31,14 +38,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
-        super.textDidChange(textInput)
         guard keyboard != nil else { return }
         keyboard.showsGlobe = needsInputModeSwitchKey
         keyboard.fieldChanged()
     }
 
     override func selectionDidChange(_ textInput: UITextInput?) {
-        super.selectionDidChange(textInput)
         guard keyboard != nil else { return }
         keyboard.fieldChanged()
     }
