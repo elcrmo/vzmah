@@ -27,6 +27,8 @@ xcrun simctl io "$device" screenshot system.png
 xcrun simctl spawn "$device" log show --last 2m --style compact \
   --predicate 'process == "RefleksyKeyboard" OR eventMessage CONTAINS "refleksy"' > simulator-logs/keyboard.log 2>&1
 find ~/Library/Logs/DiagnosticReports -name 'Refleksy*' -exec cp {} simulator-logs/ \;
+pid=$(pgrep -x RefleksyKeyboard | tail -n 1)
+[ -n "$pid" ] && sample "$pid" 2 -file simulator-logs/sample.txt >/dev/null 2>&1
 ls -l simulator-logs
 echo "running: $(xcrun simctl spawn "$device" launchctl list | grep -i refleksy)"
 grep -iE 'error|fault|exception|crash|constraint' simulator-logs/keyboard.log | cut -c1-300 | head -n 40
