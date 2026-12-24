@@ -1,5 +1,5 @@
 import UIKit
-import VzmahCore
+import RefleksyCore
 
 final class ProxyTarget: TextTarget {
     private unowned let controller: UIInputViewController

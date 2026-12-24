@@ -1,4 +1,4 @@
-# Взмах
+# Refleksy
 
 Клавиатура для iPhone в духе Fleksy: печатаешь не целясь, правишь свайпами. Русский и
 английский, работает без сети и без полного доступа. Код написан с нуля.
@@ -15,4 +15,4 @@
 - `Core`: движок без UIKit и его тесты (`swift test -c release -Xswiftc -enable-testing`)
 - `Shared`: вид клавиатуры и настройки, `Keyboard`: расширение, `App`: приложение
 - `Dictionaries`: словари, лицензия CC BY-SA 4.0 (см. `LICENSE.txt` внутри)
-- `.github/workflows/build.yml`: собирает неподписанный `Vzmah.ipa` на macOS
+- `.github/workflows/build.yml`: собирает неподписанный `Refleksy.ipa` на macOS

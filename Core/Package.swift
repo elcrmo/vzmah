@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "VzmahCore",
+    name: "RefleksyCore",
     platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [.library(name: "VzmahCore", targets: ["VzmahCore"])],
+    products: [.library(name: "RefleksyCore", targets: ["RefleksyCore"])],
     targets: [
-        .target(name: "VzmahCore"),
-        .testTarget(name: "VzmahCoreTests", dependencies: ["VzmahCore"]),
+        .target(name: "RefleksyCore"),
+        .testTarget(name: "RefleksyCoreTests", dependencies: ["RefleksyCore"]),
     ]
 )

@@ -1,5 +1,5 @@
 import UIKit
-import VzmahCore
+import RefleksyCore
 
 /// Settings shown in place of the keys. Every option is free and open.
 final class SettingsPanel: UIView {

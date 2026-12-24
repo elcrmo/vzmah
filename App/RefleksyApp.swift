@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct VzmahApp: App {
+struct RefleksyApp: App {
     var body: some Scene {
         WindowGroup { GuideView() }
     }
@@ -24,8 +24,8 @@ struct GuideView: View {
                     TryField().frame(height: 90)
                 }
                 Section("Включить на всём iPhone") {
-                    Text("Настройки → Основные → Клавиатура → Клавиатуры → Новые клавиатуры → Взмах")
-                    Text("В любом поле нажми на глобус и выбери «Взмах». Полный доступ не нужен.")
+                    Text("Настройки → Основные → Клавиатура → Клавиатуры → Новые клавиатуры → Refleksy")
+                    Text("В любом поле нажми на глобус и выбери «Refleksy». Полный доступ не нужен.")
                     Button("Открыть настройки") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
@@ -41,7 +41,7 @@ struct GuideView: View {
                     }
                 }
             }
-            .navigationTitle("Взмах")
+            .navigationTitle("Refleksy")
         }
     }
 }

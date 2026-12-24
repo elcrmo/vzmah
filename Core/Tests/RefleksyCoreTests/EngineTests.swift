@@ -1,5 +1,5 @@
 import XCTest
-@testable import VzmahCore
+@testable import RefleksyCore
 
 final class EngineTests: XCTestCase {
     let field = FakeField()

@@ -1,5 +1,5 @@
 import SwiftUI
-import VzmahCore
+import RefleksyCore
 
 /// A text field that uses the keyboard directly, before it is enabled in Settings.
 struct TryField: UIViewRepresentable {

@@ -1,5 +1,5 @@
 import XCTest
-@testable import VzmahCore
+@testable import RefleksyCore
 
 final class LayoutAndGestureTests: XCTestCase {
     func testRowsFillTheWidth() {

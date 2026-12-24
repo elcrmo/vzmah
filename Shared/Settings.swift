@@ -1,5 +1,5 @@
 import UIKit
-import VzmahCore
+import RefleksyCore
 
 /// Preferences. They live in the keyboard's own container, so no App Group and no
 /// Full Access is needed.

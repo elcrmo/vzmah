@@ -1,5 +1,5 @@
 import XCTest
-@testable import VzmahCore
+@testable import RefleksyCore
 
 struct Random: RandomNumberGenerator {
     var state: UInt64

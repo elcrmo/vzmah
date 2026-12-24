@@ -2,6 +2,9 @@ name: build
 on:
   push:
   workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -17,30 +20,30 @@ jobs:
       - name: Build for iPhone, unsigned
         run: |
           set -o pipefail
-          xcodebuild -project Vzmah.xcodeproj -scheme Vzmah -configuration Release \
+          xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
       - name: Pack the IPA
         run: |
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/Vzmah.app Payload/
-          test -d Payload/Vzmah.app/PlugIns/VzmahKeyboard.appex
-          zip -qry Vzmah.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/Refleksy.app Payload/
+          test -d Payload/Refleksy.app/PlugIns/RefleksyKeyboard.appex
+          zip -qry Refleksy.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: Vzmah-ipa
-          path: Vzmah.ipa
+          name: Refleksy-ipa
+          path: Refleksy.ipa
           if-no-files-found: error
       - name: Simulator screenshot
         continue-on-error: true
         run: |
-          xcodebuild -project Vzmah.xcodeproj -scheme Vzmah -configuration Debug \
+          xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 5
           device=$(xcrun simctl list devices available | grep -m1 -E 'iPhone' | grep -oE '[0-9A-F-]{36}')
           xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Vzmah.app
-          xcrun simctl launch "$device" app.vzmah.keyboard
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Refleksy.app
+          xcrun simctl launch "$device" app.refleksy.keyboard
           sleep 15
           xcrun simctl io "$device" screenshot screenshot.png
       - uses: actions/upload-artifact@v4

@@ -1,10 +1,10 @@
-name: Vzmah
+name: Refleksy
 options:
-  bundleIdPrefix: app.vzmah
+  bundleIdPrefix: app.refleksy
   deploymentTarget:
     iOS: "16.0"
 packages:
-  VzmahCore:
+  RefleksyCore:
     path: Core
 settings:
   base:
@@ -13,36 +13,36 @@ settings:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  Vzmah:
+  Refleksy:
     type: application
     platform: iOS
     sources: [App, Shared, {path: Dictionaries, buildPhase: resources}]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.vzmah.keyboard
+        PRODUCT_BUNDLE_IDENTIFIER: app.refleksy.keyboard
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Взмах
+        CFBundleDisplayName: Refleksy
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
     dependencies:
-      - target: VzmahKeyboard
-      - package: VzmahCore
-  VzmahKeyboard:
+      - target: RefleksyKeyboard
+      - package: RefleksyCore
+  RefleksyKeyboard:
     type: app-extension
     platform: iOS
     sources: [Keyboard, Shared, {path: Dictionaries, buildPhase: resources}]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.vzmah.keyboard.extension
+        PRODUCT_BUNDLE_IDENTIFIER: app.refleksy.keyboard.extension
         APPLICATION_EXTENSION_API_ONLY: "YES"
     info:
       path: Keyboard/Info.plist
       properties:
-        CFBundleDisplayName: Взмах
+        CFBundleDisplayName: Refleksy
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -54,4 +54,4 @@ targets:
             PrimaryLanguage: ru-RU
             RequestsOpenAccess: false
     dependencies:
-      - package: VzmahCore
+      - package: RefleksyCore

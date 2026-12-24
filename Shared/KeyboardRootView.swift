@@ -1,5 +1,5 @@
 import UIKit
-import VzmahCore
+import RefleksyCore
 
 /// How the current text field wants to be typed into.
 struct FieldTraits {

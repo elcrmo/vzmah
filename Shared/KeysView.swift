@@ -1,5 +1,5 @@
 import UIKit
-import VzmahCore
+import RefleksyCore
 
 protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, tapped key: Key, at point: KeyPoint?)

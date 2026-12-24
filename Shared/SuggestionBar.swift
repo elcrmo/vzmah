@@ -1,5 +1,5 @@
 import UIKit
-import VzmahCore
+import RefleksyCore
 
 final class SuggestionBar: UIView {
     var onPick: ((Int) -> Void)?

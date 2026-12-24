@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VzmahCore
+@testable import RefleksyCore
 
 final class FakeField: TextTarget {
     var textBeforeCursor: String
