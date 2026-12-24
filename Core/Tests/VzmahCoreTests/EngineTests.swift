@@ -1,0 +1,163 @@
+import XCTest
+@testable import VzmahCore
+
+final class EngineTests: XCTestCase {
+    let field = FakeField()
+
+    func testTypingAndSpaceCapitalisesSentence() {
+        let e = makeEngine(field)
+        e.typeWord("привет"); e.space()
+        e.typeWord("как"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет как ")
+    }
+
+    func testAutocorrectsOnSpace() {
+        let e = makeEngine(field)
+        e.typeWord("превет"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ")
+        e.typeWord("спосибо"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет спасибо ")
+    }
+
+    func testSwipeUpRestoresTypedWordThenLearnsAndForgetsIt() {
+        let e = makeEngine(field)
+        e.typeWord("превет"); e.space()
+        while e.bar.selected > 0 { e.previousOption() }
+        XCTAssertEqual(field.textBeforeCursor, "Превет ")
+        e.previousOption()
+        XCTAssertNotNil(e.notice)
+        XCTAssertTrue(e.personal[.russian]!.contains("превет"))
+        e.typeWord("превет"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Превет превет ")
+        e.previousOption()
+        XCTAssertFalse(e.personal[.russian]!.contains("превет"))
+    }
+
+    func testSwipeDownWalksSuggestions() {
+        let e = makeEngine(field)
+        e.typeWord("превет"); e.space()
+        let next = e.bar.items[e.bar.selected + 1]
+        e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, next + " ")
+    }
+
+    func testDoubleSpaceMakesPeriodAndSwipesCyclePunctuation() {
+        let e = makeEngine(field)
+        e.typeWord("привет"); e.space(); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет. ")
+        XCTAssertEqual(e.shift, .on)
+        e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, "Привет, ")
+        XCTAssertEqual(e.shift, .off)
+        e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, "Привет? ")
+        e.deleteWord()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ")
+    }
+
+    func testSwipeLeftDeletesWordAndTrailingSpace() {
+        let e = makeEngine(field)
+        e.typeWord("привет"); e.space(); e.typeWord("мир"); e.space()
+        e.deleteWord()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ")
+        e.typeWord("ми")
+        e.deleteWord()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ")
+        e.deleteWord()
+        XCTAssertEqual(field.textBeforeCursor, "")
+        XCTAssertEqual(e.shift, .on)
+        e.deleteWord()
+        XCTAssertEqual(field.textBeforeCursor, "")
+    }
+
+    func testDeleteWordOnNewlineRemovesOnlyTheNewline() {
+        let e = makeEngine(field)
+        field.textBeforeCursor = "мир\n"
+        e.deleteWord()
+        XCTAssertEqual(field.textBeforeCursor, "мир")
+    }
+
+    func testPunctuationKeyAttachesToWord() {
+        let e = makeEngine(field)
+        e.typeWord("привет"); e.space(); e.type(","); e.typeWord("мир"); e.type("!")
+        XCTAssertEqual(field.textBeforeCursor, "Привет, мир!")
+    }
+
+    func testNumbersAreNotTouched() {
+        let e = makeEngine(field)
+        for c in "3.14" { e.type(c) }
+        e.space()
+        XCTAssertEqual(field.textBeforeCursor, "3.14 ")
+    }
+
+    func testBackspaceResumesWord() {
+        let e = makeEngine(field)
+        e.typeWord("привет"); e.space(); e.backspace(); e.backspace(); e.typeWord("т"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ")
+    }
+
+    func testReopensWordAfterCursorMove() {
+        let e = makeEngine(field)
+        field.textBeforeCursor = "это превет"
+        e.contextChanged()
+        e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, "это привет")
+    }
+
+    func testClearedFieldResetsState() {
+        let e = makeEngine(field)
+        e.typeWord("прив")
+        field.textBeforeCursor = ""
+        e.contextChanged()
+        e.typeWord("да"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Да ")
+    }
+
+    func testLateFieldReportKeepsWord() {
+        let e = makeEngine(field)
+        e.typeWord("прев")
+        field.textBeforeCursor = "Пре"
+        e.contextChanged()
+        field.textBeforeCursor = "Прев"
+        e.typeWord("ет"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ")
+    }
+
+    func testCapsLockKeepsCase() {
+        let e = makeEngine(field)
+        e.lockShift()
+        e.typeWord("превет"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "ПРИВЕТ ")
+        XCTAssertEqual(e.shift, .locked)
+    }
+
+    func testEnglish() {
+        let e = makeEngine(field, .english)
+        e.typeWord("dont"); e.space(); e.typeWord("i"); e.space(); e.typeWord("im"); e.space(); e.typeWord("teh"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Don't I I'm the ")
+    }
+
+    func testAutocorrectOff() {
+        let e = makeEngine(field)
+        e.autocorrects = false; e.capitalization = .none
+        e.typeWord("превет"); e.space(); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Превет  ")
+    }
+
+    func testSelectionIsReplaced() {
+        let e = makeEngine(field)
+        field.textBeforeCursor = "мир "
+        field.hasSelection = true
+        e.type("я")
+        XCTAssertEqual(field.textBeforeCursor, "мир Я".replacingOccurrences(of: "Я", with: e.shift == .off ? "Я" : "я"))
+    }
+
+    func testBarChoice() {
+        let e = makeEngine(field)
+        e.typeWord("превет")
+        e.choose(0)
+        XCTAssertEqual(field.textBeforeCursor, "Превет ")
+        e.typeWord("превет"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Превет превет ", "a word the user insisted on stays")
+    }
+}

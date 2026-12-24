@@ -1,0 +1,5 @@
+ru.txt and en.txt are derived from https://github.com/hermitdave/FrequencyWords
+(OpenSubtitles 2018), content licensed under CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/). Changes: filtered to words in
+each alphabet, likely typos removed, English contractions restored. The derived lists stay under
+CC BY-SA 4.0. See scripts/build_dictionaries.py.

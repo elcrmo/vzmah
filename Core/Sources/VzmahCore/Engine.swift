@@ -1,0 +1,392 @@
+import Foundation
+
+/// The text field being edited. UITextDocumentProxy on the phone, a string in tests.
+public protocol TextTarget: AnyObject {
+    var textBeforeCursor: String { get }
+    var hasSelection: Bool { get }
+    func insert(_ text: String)
+    func deleteBackward()
+}
+
+public enum ShiftState: Equatable { case off, on, locked }
+
+public enum AutoCapitalization: Equatable { case none, words, sentences, all }
+
+/// All typing behaviour: turns taps and swipes into edits of the text.
+public final class Engine {
+    public struct Bar: Equatable {
+        public var items: [String] = []
+        public var selected = 0
+    }
+
+    // What the last space or suggestion left behind, so that swipes can revise it.
+    private struct Committed {
+        var typed: [Tap]
+        var options: [String]
+        var selected: Int
+        /// Text after the word that belongs to the commit: " " or nothing.
+        var trailing: String
+        var word: String { options[selected] }
+    }
+
+    private enum State {
+        case idle
+        case composing([Tap])
+        case committed(Committed)
+        case punctuation(Int)
+    }
+
+    static let punctuation = [".", ",", "?", "!", ":", ";", "…", " —"]
+    private static let attached: Set<Character> = [".", ",", "?", "!", ":", ";", "…", ")"]
+    private static let sentenceEnds: Set<Character> = [".", "!", "?", "…"]
+
+    public private(set) var language: Language
+    public private(set) var shift: ShiftState = .off
+    public private(set) var bar = Bar()
+    public var autocorrects = true
+    public var capitalization: AutoCapitalization = .sentences
+    /// Set for a moment when a swipe up teaches or forgets a word.
+    public private(set) var notice: String?
+
+    private let target: TextTarget
+    private var correctors: [Language: Corrector] = [:]
+    public let personal: [Language: PersonalWords]
+    private var state: State = .idle
+    /// Words the user chose over a correction. Not corrected again this session.
+    private var accepted: Set<String> = []
+    /// Text that `shift` was last worked out from.
+    private var seenText: String?
+
+    public init(target: TextTarget, language: Language, personal: [Language: PersonalWords]) {
+        self.target = target
+        self.language = language
+        self.personal = personal
+        updateShift()
+    }
+
+    public func install(_ lexicon: Lexicon) {
+        correctors[lexicon.language] = Corrector(lexicon: lexicon)
+        refreshBar()
+    }
+
+    // MARK: Input
+
+    public func type(_ character: Character, at point: KeyPoint? = nil) {
+        notice = nil
+        let isLetter = language.owns(character) || (character == "'" && isComposing)
+        guard isLetter else { return typeSymbol(character) }
+        let shown = shift == .off ? character : Character(character.uppercased())
+        var taps: [Tap] = []
+        if case .composing(let existing) = state, !target.hasSelection { taps = existing }
+        if taps.isEmpty, !target.hasSelection {
+            // The cursor may be at the end of a word typed earlier.
+            taps = trailingWord(of: target.textBeforeCursor).map { Tap($0) }
+        }
+        target.insert(String(shown))
+        taps.append(Tap(shown, at: point))
+        state = .composing(taps)
+        finish()
+    }
+
+    private func typeSymbol(_ character: Character) {
+        if case .composing(let taps) = state { commit(taps, trailing: "") }
+        let text = target.textBeforeCursor
+        if Self.attached.contains(character), hasAutomaticSpace, text.hasSuffix(" ") {
+            target.deleteBackward()
+            target.insert("\(character) ")
+        } else {
+            target.insert(String(character))
+        }
+        state = .idle
+        finish()
+    }
+
+    /// Swipe right, or a tap on the space bar.
+    public func space() {
+        notice = nil
+        if case .composing(let taps) = state, !target.hasSelection {
+            commit(taps, trailing: " ")
+            finish()
+            return
+        }
+        let text = target.textBeforeCursor
+        if !target.hasSelection, autocorrects, text.hasSuffix(" "),
+           let last = text.dropLast().last, last.isLetter || last.isNumber || last == ")" {
+            target.deleteBackward()
+            target.insert(Self.punctuation[0] + " ")
+            state = .punctuation(0)
+        } else {
+            target.insert(" ")
+            state = .idle
+        }
+        finish()
+    }
+
+    public func enter() {
+        notice = nil
+        if case .composing(let taps) = state, !target.hasSelection { commit(taps, trailing: "") }
+        target.insert("\n")
+        state = .idle
+        finish()
+    }
+
+    public func backspace() {
+        notice = nil
+        if target.hasSelection {
+            target.deleteBackward()
+            state = .idle
+            return finish()
+        }
+        let remaining = target.textBeforeCursor.dropLast()
+        target.deleteBackward()
+        if case .composing(let taps) = state, taps.count > 1 {
+            state = .composing(Array(taps.dropLast()))
+        } else {
+            let word = trailingWord(of: String(remaining))
+            state = word.isEmpty ? .idle : .composing(word.map { Tap($0) })
+        }
+        finish(before: String(remaining))
+    }
+
+    /// Swipe left: removes the last word, or the punctuation after it.
+    public func deleteWord() {
+        notice = nil
+        if target.hasSelection { return backspace() }
+        let text = target.textBeforeCursor
+        var count = 0
+        var rest = Substring(text)
+        func drop(while matches: (Character) -> Bool) {
+            while let last = rest.last, matches(last) { rest.removeLast(); count += 1 }
+        }
+        if case .punctuation(let index) = state, text.hasSuffix(Self.punctuation[index] + " ") {
+            for _ in 0 ..< Self.punctuation[index].count + 1 { target.deleteBackward() }
+            target.insert(" ")
+            state = .idle
+            return finish()
+        }
+        drop { $0 == " " }
+        if let last = rest.last, last.isNewline {
+            if count == 0 { rest.removeLast(); count = 1 }
+        } else if let last = rest.last, Self.isWordCharacter(last) || last.isNumber {
+            drop { Self.isWordCharacter($0) || $0.isNumber }
+        } else {
+            drop { !$0.isWhitespace && !Self.isWordCharacter($0) && !$0.isNumber }
+        }
+        for _ in 0 ..< max(count, 1) { target.deleteBackward() }
+        state = .idle
+        finish(before: String(rest))
+    }
+
+    /// Swipe down.
+    public func nextOption() { step(1) }
+
+    /// Swipe up. On the typed word itself it teaches or forgets that word.
+    public func previousOption() { step(-1) }
+
+    /// A tap on the suggestion bar.
+    public func choose(_ index: Int) {
+        notice = nil
+        guard bar.items.indices.contains(index) else { return }
+        if case .composing(let taps) = state { commit(taps, trailing: " ") }
+        select(index)
+        finish()
+    }
+
+    /// Call after changing `autocorrects` or `capitalization`.
+    public func optionsChanged() { finish() }
+
+    public func toggleShift() {
+        shift = shift == .off ? .on : .off
+    }
+
+    public func lockShift() { shift = .locked }
+
+    public func switchLanguage() {
+        if case .composing = state { state = .idle }
+        language = language.next
+        refreshBar()
+    }
+
+    /// The field changed for a reason other than this engine: the cursor moved, the
+    /// app cleared the text and so on.
+    public func contextChanged() {
+        let text = target.textBeforeCursor
+        switch state {
+        case .idle:
+            if text == seenText { return }
+        case .composing(let taps):
+            let typed = String(taps.map(\.character))
+            let word = trailingWord(of: text)
+            // Fields can report a moment late, so a prefix of the word is fine.
+            if text.hasSuffix(typed) || (!word.isEmpty && typed.hasPrefix(word)) { return }
+            state = .idle
+        case .committed(let commit):
+            if text.hasSuffix(commit.word + commit.trailing) { return }
+            state = .idle
+        case .punctuation(let index):
+            if text.hasSuffix(Self.punctuation[index] + " ") { return }
+            state = .idle
+        }
+        finish()
+    }
+
+    // MARK: Editing
+
+    private var isComposing: Bool { if case .composing = state { return true } else { return false } }
+
+    private var hasAutomaticSpace: Bool {
+        if case .committed(let commit) = state { return commit.trailing == " " }
+        return false
+    }
+
+    private func commit(_ taps: [Tap], trailing: String) {
+        let typed = String(taps.map(\.character))
+        let (options, chosen) = options(for: taps)
+        if options[chosen] != typed { replace(typed, with: options[chosen] + trailing) }
+        else if !trailing.isEmpty { target.insert(trailing) }
+        personal[language]?.noteUse(options[chosen])
+        state = .committed(Committed(typed: taps, options: options, selected: chosen, trailing: trailing))
+    }
+
+    /// The typed word first, then dictionary words, and which one autocorrect picks.
+    private func options(for taps: [Tap]) -> ([String], Int) {
+        let typed = String(taps.map(\.character))
+        guard autocorrects, let corrector = correctors[language] else { return ([typed], 0) }
+        let result = corrector.correct(taps, personal: personal[language]?.words ?? [:])
+        var options = [typed]
+        for candidate in result.candidates {
+            let word = matchCase(of: typed, candidate.word)
+            if !options.contains(word) { options.append(word) }
+        }
+        guard let replacement = result.replacement, !accepted.contains(typed.lowercased()) else {
+            // "i" is a word, but it is always written as a capital.
+            if language == .english, typed == "i" { return (["i", "I"], 1) }
+            return (options, 0)
+        }
+        return (options, options.firstIndex(of: matchCase(of: typed, replacement)) ?? 0)
+    }
+
+    private func matchCase(of typed: String, _ word: String) -> String {
+        let letters = typed.filter(\.isLetter)
+        if letters.count > 1, letters.allSatisfy(\.isUppercase) { return word.uppercased() }
+        let isPronoun = language == .english && (word == "i" || word.hasPrefix("i'"))
+        if letters.first?.isUppercase == true || isPronoun {
+            return word.prefix(1).uppercased() + word.dropFirst()
+        }
+        return word
+    }
+
+    private func step(_ direction: Int) {
+        notice = nil
+        if target.hasSelection { return }
+        switch state {
+        case .composing(let taps): commit(taps, trailing: " ")
+        case .idle: reopenLastWord()
+        case .committed, .punctuation: break
+        }
+        switch state {
+        case .committed(let commit):
+            let next = commit.selected + direction
+            if next < 0 { toggleLearned(commit.word) } else { select(next) }
+        case .punctuation(let index):
+            let count = Self.punctuation.count
+            select((index + direction + count) % count)
+        case .idle, .composing: break
+        }
+        finish()
+    }
+
+    private func toggleLearned(_ word: String) {
+        guard let words = personal[language] else { return }
+        if words.contains(word) {
+            words.forget(word)
+            notice = "− \(word)"
+        } else {
+            words.learn(word)
+            notice = "+ \(word)"
+        }
+    }
+
+    private func select(_ index: Int) {
+        switch state {
+        case .committed(var commit):
+            guard commit.options.indices.contains(index), index != commit.selected else { return }
+            let old = commit.word + commit.trailing
+            guard target.textBeforeCursor.hasSuffix(old) else { state = .idle; return }
+            commit.selected = index
+            replace(old, with: commit.word + commit.trailing)
+            accepted.insert(commit.word.lowercased())
+            state = .committed(commit)
+        case .punctuation(let current):
+            guard Self.punctuation.indices.contains(index), index != current else { return }
+            let old = Self.punctuation[current] + " "
+            guard target.textBeforeCursor.hasSuffix(old) else { state = .idle; return }
+            replace(old, with: Self.punctuation[index] + " ")
+            state = .punctuation(index)
+        case .idle, .composing: break
+        }
+    }
+
+    /// Makes the word before the cursor revisable again.
+    private func reopenLastWord() {
+        let text = target.textBeforeCursor
+        let trailing = text.hasSuffix(" ") ? " " : ""
+        let word = trailingWord(of: String(text.dropLast(trailing.count)))
+        guard !word.isEmpty else { return }
+        let taps = word.map { Tap($0) }
+        state = .committed(Committed(typed: taps, options: options(for: taps).0, selected: 0, trailing: trailing))
+    }
+
+    /// Replaces `old` right before the cursor, touching only what differs.
+    private func replace(_ old: String, with new: String) {
+        let common = zip(old, new).prefix { $0 == $1 }.count
+        for _ in 0 ..< old.count - common { target.deleteBackward() }
+        if new.count > common { target.insert(String(new.dropFirst(common))) }
+    }
+
+    // MARK: After an edit
+
+    private func finish(before text: String? = nil) {
+        updateShift(before: text)
+        refreshBar()
+    }
+
+    private func updateShift(before text: String? = nil) {
+        let text = text ?? target.textBeforeCursor
+        seenText = text
+        if shift == .locked { return }
+        let trimmed = text.reversed().drop { $0 == " " }
+        switch capitalization {
+        case .none: shift = .off
+        case .all: shift = .on
+        case .words: shift = text.last.map { $0.isWhitespace } ?? true ? .on : .off
+        case .sentences:
+            if let last = trimmed.first {
+                let ended = Self.sentenceEnds.contains(last) && text.last == " "
+                shift = ended || last.isNewline ? .on : .off
+            } else {
+                shift = .on
+            }
+        }
+    }
+
+    private func refreshBar() {
+        switch state {
+        case .idle: bar = Bar()
+        case .composing(let taps):
+            let (options, chosen) = options(for: taps)
+            bar = Bar(items: options, selected: chosen)
+        case .committed(let commit): bar = Bar(items: commit.options, selected: commit.selected)
+        case .punctuation(let index): bar = Bar(items: Self.punctuation, selected: index)
+        }
+    }
+
+    private static func isWordCharacter(_ c: Character) -> Bool { c.isLetter || c == "'" || c == "-" }
+
+    /// The word right before the cursor, if it is written in the current language.
+    private func trailingWord(of text: String) -> String {
+        let word = String(text.reversed().prefix(while: Self.isWordCharacter).reversed())
+        let letters = word.lowercased().filter(\.isLetter)
+        return !letters.isEmpty && letters.allSatisfy(language.owns) ? word : ""
+    }
+}

@@ -1,0 +1,47 @@
+import SwiftUI
+
+@main
+struct VzmahApp: App {
+    var body: some Scene {
+        WindowGroup { GuideView() }
+    }
+}
+
+struct GuideView: View {
+    private let gestures = [
+        ("arrow.right", "Вправо", "пробел и исправление слова, ещё раз: точка"),
+        ("arrow.left", "Влево", "стереть слово, удерживать: стирать дальше"),
+        ("arrow.down", "Вниз", "следующий вариант слова или знака"),
+        ("arrow.up", "Вверх", "предыдущий вариант; на своём слове: запомнить его"),
+        ("arrow.left.and.right", "По пробелу", "русский или английский"),
+        ("hand.tap", "Удержать е, ь или верхний ряд", "ё, ъ и цифры"),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Попробовать здесь") {
+                    TryField().frame(height: 90)
+                }
+                Section("Включить на всём iPhone") {
+                    Text("Настройки → Основные → Клавиатура → Клавиатуры → Новые клавиатуры → Взмах")
+                    Text("В любом поле нажми на глобус и выбери «Взмах». Полный доступ не нужен.")
+                    Button("Открыть настройки") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
+                Section("Свайпы") {
+                    ForEach(gestures, id: \.1) { gesture in
+                        Label {
+                            VStack(alignment: .leading) {
+                                Text(gesture.1).bold()
+                                Text(gesture.2).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: gesture.0) }
+                    }
+                }
+            }
+            .navigationTitle("Взмах")
+        }
+    }
+}

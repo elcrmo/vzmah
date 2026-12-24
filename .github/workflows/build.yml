@@ -1,0 +1,51 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests
+        run: swift test -c release -Xswiftc -enable-testing --package-path Core
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Build for iPhone, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -project Vzmah.xcodeproj -scheme Vzmah -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 60
+      - name: Pack the IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Vzmah.app Payload/
+          test -d Payload/Vzmah.app/PlugIns/VzmahKeyboard.appex
+          zip -qry Vzmah.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vzmah-ipa
+          path: Vzmah.ipa
+          if-no-files-found: error
+      - name: Simulator screenshot
+        continue-on-error: true
+        run: |
+          xcodebuild -project Vzmah.xcodeproj -scheme Vzmah -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 5
+          device=$(xcrun simctl list devices available | grep -m1 -E 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/Vzmah.app
+          xcrun simctl launch "$device" app.vzmah.keyboard
+          sleep 15
+          xcrun simctl io "$device" screenshot screenshot.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshot
+          path: screenshot.png
+          if-no-files-found: ignore

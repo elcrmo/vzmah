@@ -1,0 +1,217 @@
+import UIKit
+import VzmahCore
+
+protocol KeysViewDelegate: AnyObject {
+    func keysView(_ view: KeysView, tapped key: Key, at point: KeyPoint?)
+    func keysView(_ view: KeysView, picked alternate: Character)
+    func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key)
+    func keysViewLockedShift(_ view: KeysView)
+}
+
+/// Draws the keys and turns touches into taps, swipes and holds.
+final class KeysView: UIView {
+    weak var delegate: KeysViewDelegate?
+
+    var layout = Layout.make(language: .russian, page: .letters, showsGlobe: false) {
+        didSet { setNeedsDisplay() }
+    }
+    var page = KeyboardPage.letters
+    var language = Language.russian { didSet { setNeedsDisplay() } }
+    var shift = ShiftState.off { didSet { if shift != oldValue { setNeedsDisplay() } } }
+    var theme = Theme.all[0] { didSet { setNeedsDisplay() } }
+
+    private final class Track {
+        let key: Key
+        let start: CGPoint
+        var current: CGPoint
+        var showsAlternate = false
+        /// The touch already did its job, so lifting the finger does nothing.
+        var isSpent = false
+        var timer: Timer?
+        init(key: Key, start: CGPoint) {
+            self.key = key
+            self.start = start
+            current = start
+        }
+        var swipe: Swipe? {
+            GestureClassifier.swipe(dx: Float(current.x - start.x), dy: Float(current.y - start.y))
+        }
+    }
+
+    private var tracks: [UITouch: Track] = [:]
+    private var lastShiftTap = Date.distantPast
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        contentMode = .redraw
+        isOpaque = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private var rowHeight: CGFloat { bounds.height / CGFloat(layout.rows.count) }
+
+    // MARK: Touches
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Fast typing overlaps fingers: the earlier key counts as soon as the next is hit.
+        for track in tracks.values where !track.isSpent && track.swipe == nil {
+            finish(track)
+        }
+        for touch in touches {
+            let point = touch.location(in: self)
+            let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float(point.y / max(rowHeight, 1)))
+            let track = Track(key: key, start: point)
+            tracks[touch] = track
+            startHold(track)
+        }
+        setNeedsDisplay()
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let track = tracks[touch], !track.isSpent else { continue }
+            let before = track.swipe
+            track.current = touch.location(in: self)
+            if track.swipe != before, !track.showsAlternate {
+                track.timer?.invalidate()
+                if track.swipe == .left, track.key.kind != .space {
+                    // Keep holding after a swipe left to go on deleting.
+                    repeatAction(track, after: 0.5, every: 0.25) { [weak self] in
+                        guard let self else { return }
+                        self.delegate?.keysView(self, swiped: .left, from: track.key)
+                    }
+                }
+                setNeedsDisplay()
+            }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            guard let track = tracks.removeValue(forKey: touch) else { continue }
+            track.current = touch.location(in: self)
+            finish(track)
+        }
+        setNeedsDisplay()
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches { tracks.removeValue(forKey: touch)?.timer?.invalidate() }
+        setNeedsDisplay()
+    }
+
+    func cancelTouches() {
+        tracks.values.forEach { $0.timer?.invalidate() }
+        tracks.removeAll()
+        setNeedsDisplay()
+    }
+
+    private func finish(_ track: Track) {
+        track.timer?.invalidate()
+        guard !track.isSpent else { return }
+        track.isSpent = true
+        if track.showsAlternate, let alternate = track.key.alternate {
+            delegate?.keysView(self, picked: alternate)
+        } else if let swipe = track.swipe {
+            delegate?.keysView(self, swiped: swipe, from: track.key)
+        } else if track.key.kind == .shift, Date().timeIntervalSince(lastShiftTap) < 0.35 {
+            lastShiftTap = .distantPast
+            delegate?.keysViewLockedShift(self)
+        } else {
+            if track.key.kind == .shift { lastShiftTap = Date() }
+            delegate?.keysView(self, tapped: track.key, at: keyPoint(track.start))
+        }
+    }
+
+    private func keyPoint(_ point: CGPoint) -> KeyPoint? {
+        guard page == .letters, bounds.width > 0, rowHeight > 0 else { return nil }
+        return KeyPoint(x: Float(point.x / bounds.width) / Layout.letterWidth(language),
+                        y: Float(point.y / rowHeight))
+    }
+
+    private func startHold(_ track: Track) {
+        if track.key.kind == .backspace {
+            repeatAction(track, after: 0.4, every: 0.09) { [weak self] in
+                guard let self else { return }
+                self.delegate?.keysView(self, tapped: track.key, at: nil)
+            }
+        } else if track.key.alternate != nil {
+            track.timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
+                track.showsAlternate = true
+                self?.setNeedsDisplay()
+            }
+        }
+    }
+
+    private func repeatAction(_ track: Track, after delay: TimeInterval, every interval: TimeInterval,
+                              action: @escaping () -> Void) {
+        track.timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
+            track.isSpent = true
+            action()
+            track.timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in action() }
+        }
+    }
+
+    // MARK: Drawing
+
+    override func draw(_ rect: CGRect) {
+        for (index, row) in layout.rows.enumerated() {
+            let band = CGRect(x: 0, y: CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
+            theme.bands[index + 1].setFill()
+            UIRectFill(band)
+            for key in row {
+                let frame = CGRect(x: CGFloat(key.x) * bounds.width, y: band.minY,
+                                   width: CGFloat(key.width) * bounds.width, height: rowHeight)
+                draw(key, in: frame)
+            }
+        }
+    }
+
+    private func draw(_ key: Key, in frame: CGRect) {
+        let track = tracks.values.first { !$0.isSpent && $0.key == key && ($0.swipe == nil || $0.showsAlternate) }
+        if track != nil {
+            theme.text.withAlphaComponent(0.22).setFill()
+            UIBezierPath(roundedRect: frame.insetBy(dx: 2, dy: 3), cornerRadius: 8).fill()
+        }
+        switch key.kind {
+        case .character(let c):
+            let shown = track?.showsAlternate == true ? key.alternate ?? c : c
+            let isUpper = shift != .off && page == .letters
+            draw(text: isUpper ? String(shown).uppercased() : String(shown), size: 23, in: frame)
+            if track == nil, let alternate = key.alternate {
+                let corner = CGRect(x: frame.maxX - 13, y: frame.minY + 2, width: 11, height: 13)
+                draw(text: String(alternate), size: 9, alpha: 0.55, in: corner)
+            }
+        case .shift:
+            draw(symbol: shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", in: frame)
+        case .backspace: draw(symbol: "delete.left", in: frame)
+        case .enter: draw(symbol: "return", in: frame)
+        case .globe: draw(symbol: "globe", in: frame)
+        case .page(let page):
+            let title = page == .letters ? (language == .russian ? "АБВ" : "ABC") : page == .numbers ? "123" : "#+="
+            draw(text: title, size: 15, in: frame)
+        case .space:
+            theme.text.withAlphaComponent(0.12).setFill()
+            UIBezierPath(roundedRect: frame.insetBy(dx: 4, dy: 8), cornerRadius: 8).fill()
+            draw(text: "‹ \(language.title) ›", size: 14, alpha: 0.8, in: frame)
+        }
+    }
+
+    private func draw(text: String, size: CGFloat, alpha: CGFloat = 1, in frame: CGRect) {
+        let string = NSAttributedString(string: text, attributes: [
+            .font: UIFont.systemFont(ofSize: size, weight: .medium),
+            .foregroundColor: theme.text.withAlphaComponent(alpha),
+        ])
+        let extent = string.size()
+        string.draw(at: CGPoint(x: frame.midX - extent.width / 2, y: frame.midY - extent.height / 2))
+    }
+
+    private func draw(symbol: String, in frame: CGRect) {
+        let configuration = UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)
+        guard let image = UIImage(systemName: symbol, withConfiguration: configuration)?
+            .withTintColor(theme.text, renderingMode: .alwaysOriginal) else { return }
+        image.draw(at: CGPoint(x: frame.midX - image.size.width / 2, y: frame.midY - image.size.height / 2))
+    }
+}

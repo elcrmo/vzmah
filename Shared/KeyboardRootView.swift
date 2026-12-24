@@ -1,0 +1,212 @@
+import UIKit
+import VzmahCore
+
+/// How the current text field wants to be typed into.
+struct FieldTraits {
+    var autocorrects = true
+    var capitalization = AutoCapitalization.sentences
+
+    init() {}
+
+    init(keyboardType: UIKeyboardType, autocorrection: UITextAutocorrectionType,
+         capitalization: UITextAutocapitalizationType) {
+        let isAddress = [.URL, .emailAddress, .webSearch, .twitter].contains(keyboardType)
+        autocorrects = autocorrection != .no && !(isAddress && keyboardType != .webSearch && keyboardType != .twitter)
+        switch capitalization {
+        case .none: self.capitalization = .none
+        case .words: self.capitalization = .words
+        case .allCharacters: self.capitalization = .all
+        default: self.capitalization = .sentences
+        }
+    }
+}
+
+/// The whole keyboard. The extension shows it, and so does the app's try-out field.
+final class KeyboardRootView: UIInputView {
+    var onGlobe: (() -> Void)?
+    var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
+    var traits = FieldTraits() { didSet { applyOptions() } }
+
+    private static let barHeight: CGFloat = 42
+
+    private let engine: Engine
+    private let options = Settings.shared
+    private let bar = SuggestionBar()
+    private let keys = KeysView()
+    private var panel: SettingsPanel?
+    private var page = KeyboardPage.letters
+    private var height: NSLayoutConstraint!
+    /// The field reports our own edits back to us half way through; those are ignored.
+    private var isEditing = false
+
+    init(target: TextTarget) {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        var personal: [Language: PersonalWords] = [:]
+        for language in Language.allCases {
+            personal[language] = PersonalWords(url: folder?.appendingPathComponent("words-\(language.rawValue).json"))
+        }
+        engine = Engine(target: target, language: Settings.shared.language, personal: personal)
+        super.init(frame: CGRect(x: 0, y: 0, width: 390, height: 260), inputViewStyle: .keyboard)
+        allowsSelfSizing = true
+        translatesAutoresizingMaskIntoConstraints = false
+        buildViews()
+        applyOptions()
+        rebuildLayout()
+        loadDictionaries()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private func buildViews() {
+        for view in [bar, keys] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        height = heightAnchor.constraint(equalToConstant: 260)
+        height.priority = UILayoutPriority(999)
+        NSLayoutConstraint.activate([
+            height,
+            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
+            bar.topAnchor.constraint(equalTo: topAnchor),
+            bar.heightAnchor.constraint(equalToConstant: Self.barHeight),
+            keys.leadingAnchor.constraint(equalTo: leadingAnchor),
+            keys.trailingAnchor.constraint(equalTo: trailingAnchor),
+            keys.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            keys.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        keys.delegate = self
+        bar.onSettings = { [weak self] in self?.showSettings() }
+        bar.onPick = { [weak self] index in self?.edit { $0.choose(index) } }
+    }
+
+    private func loadDictionaries() {
+        // The current language first, so that it is ready sooner.
+        let order = [engine.language, engine.language.next]
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            for language in order {
+                guard let url = Bundle.main.url(forResource: language.rawValue, withExtension: "txt"),
+                      let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { continue }
+                let lexicon = Lexicon(language: language, data: data)
+                DispatchQueue.main.async {
+                    self?.engine.install(lexicon)
+                    self?.refresh()
+                }
+            }
+        }
+    }
+
+    // MARK: State
+
+    func fieldChanged() {
+        guard !isEditing else { return }
+        engine.contextChanged()
+        refresh()
+    }
+
+    private func edit(_ action: (Engine) -> Void) {
+        isEditing = true
+        action(engine)
+        isEditing = false
+        refresh()
+    }
+
+    private func refresh() {
+        keys.shift = engine.shift
+        bar.show(engine.bar, notice: engine.notice)
+    }
+
+    private func applyOptions() {
+        engine.autocorrects = options.autocorrects && traits.autocorrects
+        engine.capitalization = options.capitalizes ? traits.capitalization : .none
+        engine.optionsChanged()
+        bar.apply(options.theme)
+        keys.theme = options.theme
+        backgroundColor = options.theme.bands[4]
+        updateHeight()
+        refresh()
+    }
+
+    private func rebuildLayout() {
+        keys.cancelTouches()
+        keys.page = page
+        keys.language = engine.language
+        keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe)
+    }
+
+    private func updateHeight() {
+        let isLandscape = traitCollection.verticalSizeClass == .compact
+        let row = isLandscape ? min(CGFloat(options.rowHeight), 38) : CGFloat(options.rowHeight)
+        height.constant = Self.barHeight + 4 * row
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        updateHeight()
+    }
+
+    private func show(_ page: KeyboardPage) {
+        self.page = page
+        rebuildLayout()
+    }
+
+    private func showSettings() {
+        guard panel == nil else { return }
+        keys.cancelTouches()
+        let panel = SettingsPanel()
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        panel.onChange = { [weak self] in self?.applyOptions() }
+        panel.onForgetWords = { [weak self] in self?.engine.personal.values.forEach { $0.removeAll() } }
+        panel.onClose = { [weak self] in
+            self?.panel?.removeFromSuperview()
+            self?.panel = nil
+        }
+        addSubview(panel)
+        NSLayoutConstraint.activate([
+            panel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            panel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            panel.topAnchor.constraint(equalTo: topAnchor),
+            panel.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        self.panel = panel
+    }
+}
+
+extension KeyboardRootView: KeysViewDelegate {
+    func keysView(_ view: KeysView, tapped key: Key, at point: KeyPoint?) {
+        switch key.kind {
+        case .character(let c): edit { $0.type(c, at: point) }
+        case .backspace: edit { $0.backspace() }
+        case .enter: edit { $0.enter() }
+        case .space:
+            edit { $0.space() }
+            if page != .letters { show(.letters) }
+        case .shift: edit { $0.toggleShift() }
+        case .globe: onGlobe?()
+        case .page(let page): show(page)
+        }
+    }
+
+    func keysView(_ view: KeysView, picked alternate: Character) {
+        edit { $0.type(alternate) }
+    }
+
+    func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key) {
+        if key.kind == .space, swipe == .left || swipe == .right {
+            edit { $0.switchLanguage() }
+            options.language = engine.language
+            rebuildLayout()
+            return
+        }
+        switch swipe {
+        case .right:
+            edit { $0.space() }
+            if page != .letters { show(.letters) }
+        case .left: edit { $0.deleteWord() }
+        case .down: edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
+        case .up: edit { options.invertsSwipes ? $0.nextOption() : $0.previousOption() }
+        }
+    }
+
+    func keysViewLockedShift(_ view: KeysView) { edit { $0.lockShift() } }
+}
