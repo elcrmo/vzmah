@@ -1,0 +1,99 @@
+import XCTest
+
+/// Drives the keyboard shown in the app's try-out field with real touches.
+final class GestureTests: XCTestCase {
+    private let app = XCUIApplication()
+    private let rowHeight: CGFloat = 54
+    private static let russian = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
+
+    override func setUp() {
+        continueAfterFailure = true
+        app.launch()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
+        // The keyboard slides in and loads its dictionaries.
+        Thread.sleep(forTimeInterval: 5)
+    }
+
+    private var text: String { app.textViews.firstMatch.value as? String ?? "" }
+
+    /// `x` is a fraction of the width, `row` counts from the top letter row.
+    private func point(_ x: CGFloat, _ row: CGFloat) -> XCUICoordinate {
+        let window = app.windows.firstMatch
+        return window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 1))
+            .withOffset(CGVector(dx: 0, dy: (row + 0.5 - 4) * rowHeight))
+    }
+
+    private func type(_ word: String) {
+        for letter in word {
+            for (row, letters) in Self.russian.enumerated() {
+                guard let index = letters.firstIndex(of: letter) else { continue }
+                let column = letters.distance(from: letters.startIndex, to: index) + (row == 2 ? 1 : 0)
+                point((CGFloat(column) + 0.5) / 11, CGFloat(row)).tap()
+            }
+        }
+    }
+
+    private func swipe(from start: XCUICoordinate, dx: CGFloat, dy: CGFloat, press: TimeInterval = 0.02, hold: TimeInterval = 0) {
+        start.press(forDuration: press, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)),
+                    withVelocity: press > 0.1 ? .slow : .fast, thenHoldForDuration: hold)
+    }
+
+    private var middle: XCUICoordinate { point(0.5, 1) }
+    private var shift: XCUICoordinate { point(0.04, 2) }
+    private var backspace: XCUICoordinate { point(0.96, 2) }
+
+    func testWordGestures() {
+        type("превет")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Привет ")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Привет. ")
+        swipe(from: middle, dx: 0, dy: 60)
+        XCTAssertEqual(text, "Привет, ")
+        swipe(from: middle, dx: -90, dy: 0)
+        XCTAssertEqual(text, "Привет ")
+        swipe(from: middle, dx: -90, dy: 0)
+        XCTAssertEqual(text, "")
+    }
+
+    func testShiftAndBackspaceGestures() {
+        type("да")
+        swipe(from: backspace, dx: 0, dy: -70)
+        XCTAssertEqual(text, "Да\n")
+        swipe(from: shift, dx: 90, dy: 0)
+        point(0.05, 0).tap()
+        XCTAssertEqual(text, "Да\n1")
+        swipe(from: shift, dx: 90, dy: 0)
+        swipe(from: shift, dx: 0, dy: -70)
+        point(0.05, 0).tap()
+        XCTAssertEqual(text.lowercased(), "да\n1q")
+        swipe(from: shift, dx: 0, dy: -70)
+        swipe(from: backspace, dx: 0, dy: 50)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(app.textViews.firstMatch.value(forKey: "hasKeyboardFocus") as? Bool, false)
+    }
+
+    func testHoldingShiftTogglesAutocorrection() {
+        shift.press(forDuration: 0.9)
+        type("превет")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Превет ")
+        shift.press(forDuration: 0.9)
+        type("превет")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Превет привет ")
+    }
+
+    func testHolds() {
+        type("м")
+        point(4.5 / 11, 0).press(forDuration: 0.7)
+        XCTAssertEqual(text, "Мё")
+        type("д")
+        swipe(from: middle, dx: -60, dy: 0, press: 0.7)
+        type("ф")
+        XCTAssertTrue(text.contains("ф") && !text.hasSuffix("ф"), text)
+        let before = text.count
+        swipe(from: point(0.5, 2), dx: 0, dy: -70, hold: 1.2)
+        XCTAssertGreaterThan(text.count, before + 2)
+    }
+}

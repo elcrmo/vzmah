@@ -7,56 +7,45 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: build-${{ github.run_number }}
 jobs:
-  ipa:
-    runs-on: macos-15
-    timeout-minutes: 30
+  engine:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Engine tests
-        if: github.ref == 'refs/heads/main'
-        run: swift test -c release -Xswiftc -enable-testing --package-path Core
-      - name: Generate the Xcode project
-        run: |
-          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
-          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
-          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - run: swift test -c release -Xswiftc -enable-testing --package-path Core
+
+  # The Intel runners start at once; the Apple silicon ones often wait 15 minutes and fail.
+  ipa:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/generate_project.sh
       - name: Build for iPhone, unsigned
-        if: github.ref == 'refs/heads/main'
         run: |
           set -o pipefail
           xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO build | tail -n 60
-      - name: Pack the IPA
-        if: github.ref == 'refs/heads/main'
+      - name: Pack and publish
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Refleksy.app Payload/
           test -d Payload/Refleksy.app/PlugIns/RefleksyKeyboard.appex
           zip -qry Refleksy.ipa Payload
-      - name: Publish as a release
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-${{ github.run_number }}" Refleksy.ipa --prerelease \
-            --target "$GITHUB_SHA" --title "Refleksy, build ${{ github.run_number }}" \
-            --notes "Unsigned IPA for Sideloadly."
-      - name: Simulator check
-        continue-on-error: true
-        timeout-minutes: 10
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGN_IDENTITY=- build | tail -n 5
-          scripts/simulator_check.sh build/Build/Products/Debug-iphonesimulator/Refleksy.app
-          tag="build-${{ github.run_number }}"
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            tag="check-${{ github.run_number }}"
-            gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "$tag" --notes "Simulator check only."
-          fi
-          tar czf simulator-logs.tgz simulator-logs
-          gh release upload "$tag" screenshot.png system.png simulator-logs.tgz
+          scripts/ensure_release.sh "$TAG"
+          gh release upload "$TAG" Refleksy.ipa
+
+  simulator:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/generate_project.sh
+      - run: scripts/ensure_release.sh "$TAG"
+      - run: scripts/simulator_check.sh "$TAG"

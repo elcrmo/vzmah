@@ -55,3 +55,20 @@ targets:
             RequestsOpenAccess: false
     dependencies:
       - package: RefleksyCore
+  RefleksyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.refleksy.keyboard.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+    dependencies:
+      - target: Refleksy
+schemes:
+  Refleksy:
+    build:
+      targets:
+        Refleksy: all
+    test:
+      targets: [RefleksyUITests]
