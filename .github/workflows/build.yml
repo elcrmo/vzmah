@@ -17,7 +17,10 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: swift test -c release -Xswiftc -enable-testing --package-path Core
       - name: Generate the Xcode project
-        run: brew install xcodegen && xcodegen generate
+        run: |
+          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          unzip -q xcodegen.zip -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Build for iPhone, unsigned
         if: github.ref == 'refs/heads/main'
         run: |
