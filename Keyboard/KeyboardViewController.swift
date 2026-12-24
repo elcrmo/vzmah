@@ -45,6 +45,8 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         guard keyboard != nil else { return }
         keyboard.showsGlobe = needsInputModeSwitchKey
+        // The field's traits are often not known yet when the keyboard appears.
+        readTraits()
         keyboard.fieldChanged()
     }
 

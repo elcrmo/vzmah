@@ -91,7 +91,8 @@ final class GestureTests: XCTestCase {
         type("д")
         swipe(from: middle, dx: -60, dy: 0, press: 0.7)
         type("ф")
-        XCTAssertTrue(text.contains("ф") && !text.hasSuffix("ф"), text)
+        // Capital when the drag reaches the start of the text.
+        XCTAssertTrue(text.lowercased().contains("ф") && !text.lowercased().hasSuffix("ф"), text)
         let before = text.count
         swipe(from: point(0.5, 2), dx: 0, dy: -70, hold: 1.2)
         XCTAssertGreaterThan(text.count, before + 2)

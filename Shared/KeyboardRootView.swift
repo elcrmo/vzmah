@@ -2,7 +2,7 @@ import UIKit
 import RefleksyCore
 
 /// How the current text field wants to be typed into.
-struct FieldTraits {
+struct FieldTraits: Equatable {
     var autocorrects = true
     var capitalization = AutoCapitalization.sentences
 
@@ -26,7 +26,7 @@ final class KeyboardRootView: UIInputView {
     var onGlobe: (() -> Void)?
     var onDismiss: (() -> Void)?
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
-    var traits = FieldTraits() { didSet { applyOptions() } }
+    var traits = FieldTraits() { didSet { if traits != oldValue { applyOptions() } } }
 
     private static let barHeight: CGFloat = 42
 

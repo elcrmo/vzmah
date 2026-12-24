@@ -1,6 +1,8 @@
 name: build
+# main only receives commits already built on a branch.
 on:
   push:
+    branches-ignore: [main]
   workflow_dispatch:
 concurrency:
   group: build-${{ github.ref }}
@@ -41,7 +43,9 @@ jobs:
           scripts/ensure_release.sh "$TAG"
           gh release upload "$TAG" Refleksy.ipa
 
+  # Slow (about 25 minutes), so only on request: put [simulator] in the commit message.
   simulator:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[simulator]')
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
