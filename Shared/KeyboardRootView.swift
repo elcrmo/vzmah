@@ -227,7 +227,7 @@ final class KeyboardRootView: UIInputView {
         let fullHeight = quickHeight.constant + keys.topInset + row * (showsBottomRow ? 4 : 3)
         // Lists need room even when the keyboard itself is low.
         let isRoomy = overlay == nil || overlay is EmojiPanel
-        let listHeight: CGFloat = overlay is AppearancePanel ? 440 : 260
+        let listHeight: CGFloat = overlay is AppearancePanel || overlay is SettingsPanel ? 440 : 260
         height.constant = isRoomy ? fullHeight : max(fullHeight, isLandscape ? 160 : listHeight)
     }
 

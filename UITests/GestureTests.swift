@@ -234,6 +234,7 @@ final class GestureTests: XCTestCase {
     }
 
     func testAppearance() {
+        XCTAssertTrue(app.buttons["Настройки"].waitForExistence(timeout: 60))
         app.buttons["Настройки"].tap()
         XCTAssertTrue(app.sliders.element(boundBy: 1).waitForExistence(timeout: 5))
         app.sliders.element(boundBy: 1).adjust(toNormalizedSliderPosition: 1)
@@ -258,7 +259,7 @@ final class GestureTests: XCTestCase {
         app.launchArguments += ["-jump", "0"]
         app.launch()
         XCTAssertTrue(app.buttons["Настройки"].waitForExistence(timeout: 60))
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { self.saveScreenshot("lit-key") }
-        middle.press(forDuration: 3)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { self.saveScreenshot("lit-key") }
+        middle.press(forDuration: 6)
     }
 }
