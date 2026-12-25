@@ -4,7 +4,9 @@ import RefleksyCore
 /// The word choice over the top letter row: the current word in the middle, the
 /// ones a swipe up or down leads to on its sides. Touches go through to the keys.
 final class WordsView: UIView {
-    static let height: CGFloat = 30
+    static let height: CGFloat = 26
+    /// Room for larger words, so that they keep clear of the letters.
+    static func height(wordSize: CGFloat) -> CGFloat { height + max(wordSize - 11, 0) }
 
     /// One word in both of its colours, so that a change of colour can be animated.
     private final class Word: UIView {

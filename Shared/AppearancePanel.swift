@@ -10,6 +10,11 @@ final class AppearancePanel: ListPanel {
     private let themes = ChipRow()
     private let fonts = ChipRow()
     private let fontNote = UILabel()
+    private let backgrounds = ChipRow()
+    private let backgroundNote = UILabel()
+    /// Sliders that matter only over glass or a photo.
+    private var tintRow: UIView?
+    private var blurRow: UIView?
     private let colors = UIStackView()
     /// The colour being edited; its sliders are open.
     private var editedRole: ColorRole?
@@ -25,10 +30,25 @@ final class AppearancePanel: ListPanel {
 
     private func build() {
         add(caption("Тема"), themes)
+        for note in [fontNote, backgroundNote] {
+            note.numberOfLines = 0
+            note.font = .systemFont(ofSize: 14)
+            note.textColor = .secondaryLabel
+        }
+        add(caption("Фон"), backgrounds, backgroundNote)
+        tintRow = addSlider("Цвет поверх фона", Settings.percent, options.tint) { $0.tint = $1 }
+        blurRow = addSlider("Размытие фото", Settings.percent, options.blur) { $0.blur = $1 }
+        addSwitch("Стеклянные клавиши", options.hasGlassKeys) { [weak self] in
+            self?.options.hasGlassKeys = $0
+            self?.changed()
+        }
+        add(caption("Нажатие"))
+        addSlider("Прыжок буквы", Settings.percent, options.jump) { $0.jump = $1 }
+        addSwitch("Подсветка клавиши", options.highlightsKeys) { [weak self] in
+            self?.options.highlightsKeys = $0
+            self?.changed()
+        }
         add(caption("Шрифт"), fonts)
-        fontNote.numberOfLines = 0
-        fontNote.font = .systemFont(ofSize: 14)
-        fontNote.textColor = .secondaryLabel
         add(fontNote)
         addSlider("Размер букв", Settings.letterSizes, options.letterSize) { $0.letterSize = $1 }
         addSlider("Толщина букв", Settings.weightRange, Float(options.letterWeight)) { $0.letterWeight = Int($1) }
@@ -48,8 +68,9 @@ final class AppearancePanel: ListPanel {
         return label
     }
 
+    @discardableResult
     private func addSlider(_ title: String, _ range: ClosedRange<Float>, _ value: Float,
-                           _ apply: @escaping (Settings, Float) -> Void) {
+                           _ apply: @escaping (Settings, Float) -> Void) -> UIView {
         let slider = UISlider()
         slider.minimumValue = range.lowerBound
         slider.maximumValue = range.upperBound
@@ -60,7 +81,9 @@ final class AppearancePanel: ListPanel {
             apply(self.options, slider.value.rounded())
             self.changed()
         }, for: .valueChanged)
-        add(row(title, slider))
+        let line = row(title, slider)
+        add(line)
+        return line
     }
 
     private func changed() {
@@ -70,6 +93,7 @@ final class AppearancePanel: ListPanel {
 
     private func refresh() {
         listThemes()
+        listBackgrounds()
         listFonts()
         listColors()
         preview.refresh()
@@ -108,6 +132,47 @@ final class AppearancePanel: ListPanel {
         copy.isCustom = true
         copy.name = (1...).lazy.map { "Своя \($0)" }.first { !names.contains($0) } ?? "Своя"
         return copy
+    }
+
+    // MARK: Background
+
+    private func listBackgrounds() {
+        var choices: [(Background, String)] = [(.theme, "Цвета темы"), (.glass, "Стекло")]
+        if options.photoVersion > 0 { choices.append((.photo, "Фото")) }
+        var chips = choices.map { background, title in
+            ChipRow.Chip(title: title, isSelected: background == options.background) { [weak self] in self?.choose(background) }
+        }
+        chips.append(ChipRow.Chip(title: "+ Фото из буфера", isSelected: false) { [weak self] in self?.importPhoto() })
+        if options.background == .photo {
+            chips.append(ChipRow.Chip(title: "Удалить фото", isSelected: false, isDestructive: true) { [weak self] in
+                PhotoStore.delete()
+                self?.options.photoVersion = 0
+                self?.choose(.theme)
+            })
+        }
+        backgrounds.show(chips)
+        tintRow?.isHidden = options.background == .theme
+        blurRow?.isHidden = options.background != .photo
+        backgroundNote.text = "Фото: выбери его в приложении Refleksy или просто скопируй в «Фото», потом нажми «+ Фото из буфера»."
+    }
+
+    private func choose(_ background: Background) {
+        options.background = background
+        listBackgrounds()
+        changed()
+    }
+
+    private func importPhoto() {
+        guard hasFullAccess() else {
+            backgroundNote.text = "Чтобы взять фото из буфера, включи клавиатуре «Полный доступ» в настройках iPhone."
+            return
+        }
+        guard let data = PhotoStore.fromClipboard(), PhotoStore.save(data) else {
+            backgroundNote.text = "В буфере нет фото. Сначала выбери его в приложении Refleksy или скопируй в «Фото»."
+            return
+        }
+        options.photoVersion += 1
+        choose(.photo)
     }
 
     // MARK: Fonts
@@ -301,22 +366,26 @@ private final class ColorEditor: UIStackView {
 
 /// A small keyboard that does nothing but show the current look.
 private final class KeyboardPreview: UIView {
+    private let background = BackgroundView()
     private let keys = KeysView()
     private let words = WordsView()
+    private var wordsHeight: NSLayoutConstraint!
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .systemGray3
         isUserInteractionEnabled = false
-        for view in [keys, words] {
+        for view in [background, keys, words] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
             view.leadingAnchor.constraint(equalTo: leadingAnchor).isActive = true
             view.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
             view.topAnchor.constraint(equalTo: topAnchor).isActive = true
         }
+        background.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
         keys.bottomAnchor.constraint(equalTo: bottomAnchor).isActive = true
-        words.heightAnchor.constraint(equalToConstant: WordsView.height).isActive = true
+        wordsHeight = words.heightAnchor.constraint(equalToConstant: WordsView.height)
+        wordsHeight.isActive = true
         heightAnchor.constraint(equalToConstant: 164).isActive = true
         words.show(Engine.Bar(items: ["превет", "привет", "приветы"], selected: 1), notice: nil)
     }
@@ -325,6 +394,10 @@ private final class KeyboardPreview: UIView {
 
     func refresh() {
         let look = Look(.shared)
+        let wordSize = look.wordFont.pointSize
+        background.apply(look)
+        keys.topInset = KeysView.topInset(rowHeight: 38, wordSize: wordSize)
+        wordsHeight.constant = WordsView.height(wordSize: wordSize)
         keys.look = look
         words.apply(look)
     }

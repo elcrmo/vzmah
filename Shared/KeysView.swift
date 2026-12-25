@@ -23,7 +23,13 @@ final class KeysView: UIView {
     }
     var page = KeyboardPage.letters
     var language = Language.russian { didSet { setNeedsDisplay() } }
-    var shift = ShiftState.off { didSet { if shift != oldValue { setNeedsDisplay() } } }
+    var shift = ShiftState.off {
+        didSet {
+            guard shift != oldValue else { return }
+            jumps.forEach(paint)
+            setNeedsDisplay()
+        }
+    }
     var look = Look(Settings.shared) { didSet { setNeedsDisplay() } }
 
     private final class Track {
@@ -48,6 +54,16 @@ final class KeysView: UIView {
         var swipe: Swipe? { GestureClassifier.swipe(dx: travel.dx, dy: travel.dy) }
     }
 
+    /// A letter off its place: up while the finger is down, then on its way back.
+    private final class Jump {
+        let key: Key
+        let layer = CALayer()
+        var showsAlternate = false
+        var isLanding = false
+        init(key: Key) { self.key = key }
+    }
+
+    private var jumps: [Jump] = []
     /// The wave of light over the middle row after a space.
     private let flash = CAGradientLayer()
     private var theme: Theme { look.theme }
@@ -72,9 +88,14 @@ final class KeysView: UIView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Room above the letters for the word choice, in the colour of the top row.
-    static let topInset: CGFloat = 12
+    var topInset: CGFloat = 5 { didSet { if topInset != oldValue { setNeedsDisplay() } } }
 
-    private var rowHeight: CGFloat { (bounds.height - Self.topInset) / CGFloat(layout.rows.count) }
+    /// Keeps the words as close to the top letters as Fleksy does, whatever the key height.
+    static func topInset(rowHeight: CGFloat, wordSize: CGFloat) -> CGFloat {
+        max(5, 32 - rowHeight / 2) + max(wordSize - 11, 0)
+    }
+
+    private var rowHeight: CGFloat { (bounds.height - topInset) / CGFloat(layout.rows.count) }
 
     // MARK: Touches
 
@@ -88,9 +109,10 @@ final class KeysView: UIView {
         var added: [Track] = []
         for touch in touches {
             let point = touch.location(in: self)
-            let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - Self.topInset) / max(rowHeight, 1)))
+            let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - topInset) / max(rowHeight, 1)))
             let track = Track(key: key, start: point)
             tracks[touch] = track
+            jump(key)
             added.append(track)
         }
         if let partner {
@@ -117,6 +139,7 @@ final class KeysView: UIView {
                 continue
             }
             if track.swipe != before, !track.showsAlternate {
+                land(track.key)
                 startSwipeHold(track)
             }
         }
@@ -163,6 +186,7 @@ final class KeysView: UIView {
             guard hypot(track.current.x - track.start.x, track.current.y - track.start.y) > 12 else { return }
             track.cursorOrigin = track.current
             track.showsAlternate = false
+            land(track.key)
             setNeedsDisplay()
         }
         guard var origin = track.cursorOrigin else { return }
@@ -191,7 +215,10 @@ final class KeysView: UIView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         pair = nil
-        for touch in touches { tracks.removeValue(forKey: touch)?.timer?.invalidate() }
+        for track in touches.compactMap({ tracks.removeValue(forKey: $0) }) {
+            track.timer?.invalidate()
+            land(track.key)
+        }
         setNeedsDisplay()
     }
 
@@ -199,11 +226,14 @@ final class KeysView: UIView {
         pair = nil
         tracks.values.forEach { $0.timer?.invalidate() }
         tracks.removeAll()
+        jumps.forEach { $0.layer.removeFromSuperlayer() }
+        jumps.removeAll()
         setNeedsDisplay()
     }
 
     private func finish(_ track: Track) {
         track.timer?.invalidate()
+        land(track.key)
         guard !track.isSpent else { return }
         track.isSpent = true
         if track.cursorOrigin != nil { return }
@@ -223,7 +253,7 @@ final class KeysView: UIView {
     private func keyPoint(_ point: CGPoint) -> KeyPoint? {
         guard page == .letters, bounds.width > 0, rowHeight > 0 else { return nil }
         return KeyPoint(x: Float(point.x / bounds.width) / Layout.letterWidth(language),
-                        y: Float((point.y - Self.topInset) / rowHeight))
+                        y: Float((point.y - topInset) / rowHeight))
     }
 
     private func startHold(_ track: Track) {
@@ -238,7 +268,12 @@ final class KeysView: UIView {
             track.timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
                 track.isHeld = true
                 track.showsAlternate = track.key.alternate != nil
-                self?.setNeedsDisplay()
+                guard let self else { return }
+                if track.showsAlternate, let jump = self.jumps.first(where: { $0.key == track.key }) {
+                    jump.showsAlternate = true
+                    self.paint(jump)
+                }
+                self.setNeedsDisplay()
             }
         case .enter, .globe, .settings: break
         }
@@ -253,6 +288,67 @@ final class KeysView: UIView {
         }
     }
 
+    // MARK: Jumping letters
+
+    private func frame(of key: Key) -> CGRect? {
+        guard let row = layout.rows.firstIndex(where: { $0.contains(key) }) else { return nil }
+        return CGRect(x: CGFloat(key.x) * bounds.width, y: topInset + CGFloat(row) * rowHeight,
+                      width: CGFloat(key.width) * bounds.width, height: rowHeight)
+    }
+
+    private func jump(_ key: Key) {
+        guard look.jump > 0, key.kind != .space, var place = frame(of: key) else { return }
+        jumps.first { $0.key == key }.map(remove)
+        // The top letters have less room above them.
+        place.origin.y -= min(look.jump * rowHeight, max(place.midY - look.letterFont.pointSize * 0.6, 0))
+        let jump = Jump(key: key)
+        jumps.append(jump)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        jump.layer.frame = place
+        paint(jump)
+        layer.addSublayer(jump.layer)
+        CATransaction.commit()
+    }
+
+    private func land(_ key: Key) {
+        guard let jump = jumps.first(where: { $0.key == key }), !jump.isLanding, let place = frame(of: key) else { return }
+        jump.isLanding = true
+        let fall = CABasicAnimation(keyPath: "position.y")
+        fall.fromValue = jump.layer.position.y
+        fall.toValue = place.midY
+        fall.duration = 0.3
+        fall.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, self.jumps.contains(where: { $0 === jump }) else { return }
+            self.remove(jump)
+            self.setNeedsDisplay()
+        }
+        jump.layer.position.y = place.midY
+        jump.layer.add(fall, forKey: "fall")
+        CATransaction.commit()
+    }
+
+    private func remove(_ jump: Jump) {
+        jump.layer.removeFromSuperlayer()
+        jumps.removeAll { $0 === jump }
+    }
+
+    private func paint(_ jump: Jump) {
+        let size = jump.layer.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            drawLabel(jump.key, showsAlternate: jump.showsAlternate, in: CGRect(origin: .zero, size: size))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        jump.layer.contentsScale = image.scale
+        jump.layer.contents = image.cgImage
+        CATransaction.commit()
+    }
+
     // MARK: Drawing
 
     /// Light runs over the middle row from left to right and fades.
@@ -260,7 +356,7 @@ final class KeysView: UIView {
         let color = theme[.flash].cgColor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        flash.frame = CGRect(x: 0, y: Self.topInset + rowHeight, width: bounds.width, height: rowHeight)
+        flash.frame = CGRect(x: 0, y: topInset + rowHeight, width: bounds.width, height: rowHeight)
         flash.colors = [color, color, theme[.flash].withAlphaComponent(0).cgColor]
         flash.locations = [0, 1, 1]
         CATransaction.commit()
@@ -279,8 +375,8 @@ final class KeysView: UIView {
 
     override func draw(_ rect: CGRect) {
         for (index, row) in layout.rows.enumerated() {
-            let band = CGRect(x: 0, y: Self.topInset + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
-            theme.band(index).setFill()
+            let band = CGRect(x: 0, y: topInset + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
+            look.band(index).setFill()
             UIRectFill(index == 0 ? CGRect(x: 0, y: 0, width: band.width, height: band.maxY) : band)
             for key in row {
                 let frame = CGRect(x: CGFloat(key.x) * bounds.width, y: band.minY,
@@ -292,13 +388,46 @@ final class KeysView: UIView {
 
     private func draw(_ key: Key, in frame: CGRect) {
         let track = tracks.values.first { !$0.isSpent && $0.key == key && ($0.swipe == nil || $0.showsAlternate) }
-        if track != nil || key.kind != .space {
-            theme[track == nil ? .key : .pressedKey].setFill()
+        let isLit = track != nil && look.highlightsKeys
+        if key.kind != .space || isLit {
+            theme[isLit ? .pressedKey : .key].setFill()
             UIBezierPath(roundedRect: frame.insetBy(dx: 2, dy: 3), cornerRadius: 8).fill()
+            if look.hasGlassKeys, key.kind != .space { drawGlass(in: frame.insetBy(dx: 2.5, dy: 3.5)) }
         }
+        if key.kind == .space {
+            let place = frame.insetBy(dx: 4, dy: 8)
+            theme[.spaceKey].setFill()
+            UIBezierPath(roundedRect: place, cornerRadius: 8).fill()
+            if look.hasGlassKeys { drawGlass(in: place) }
+        }
+        if !jumps.contains(where: { $0.key == key }) {
+            drawLabel(key, showsAlternate: track?.showsAlternate == true, in: frame)
+        }
+    }
+
+    /// A pane that catches light along its top edge.
+    private func drawGlass(in frame: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext(), let gradient = Self.glass else { return }
+        let path = UIBezierPath(roundedRect: frame, cornerRadius: 8)
+        context.saveGState()
+        path.addClip()
+        context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: frame.minY), end: CGPoint(x: 0, y: frame.maxY), options: [])
+        context.restoreGState()
+        UIColor(white: 1, alpha: 0.22).setStroke()
+        path.lineWidth = 0.7
+        path.stroke()
+    }
+
+    private static let glass = CGGradient(
+        colorsSpace: CGColorSpaceCreateDeviceRGB(),
+        colors: [UIColor(white: 1, alpha: 0.22).cgColor, UIColor(white: 1, alpha: 0.06).cgColor] as CFArray,
+        locations: [0, 1])
+
+    /// The letter or symbol of a key, without its background.
+    private func drawLabel(_ key: Key, showsAlternate: Bool, in frame: CGRect) {
         switch key.kind {
         case .character(let c):
-            let shown = track?.showsAlternate == true ? key.alternate ?? c : c
+            let shown = showsAlternate ? key.alternate ?? c : c
             let isUpper = shift != .off && page == .letters
             draw(text: isUpper ? String(shown).uppercased() : String(shown), size: look.letterFont.pointSize, in: frame)
         case .shift:
@@ -311,8 +440,6 @@ final class KeysView: UIView {
             let title = page == .letters ? (language == .russian ? "АБВ" : "ABC") : page == .numbers ? "123" : "#+="
             draw(text: title, size: 15, in: frame)
         case .space:
-            theme[.spaceKey].setFill()
-            UIBezierPath(roundedRect: frame.insetBy(dx: 4, dy: 8), cornerRadius: 8).fill()
             draw(text: "‹ \(language.title) ›", size: 14, alpha: 0.8, in: frame)
         }
     }

@@ -18,18 +18,7 @@ final class SettingsPanel: ListPanel {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func build() {
-        let slider = UISlider()
-        slider.minimumValue = Settings.rowHeights.lowerBound
-        slider.maximumValue = Settings.rowHeights.upperBound
-        slider.value = options.rowHeight
-        slider.isContinuous = false
-        slider.widthAnchor.constraint(equalToConstant: 170).isActive = true
-        slider.addAction(UIAction { [weak self, weak slider] _ in
-            guard let self, let slider else { return }
-            self.options.rowHeight = slider.value.rounded()
-            self.onChange?()
-        }, for: .valueChanged)
-        stack.addArrangedSubview(row("Высота клавиш", slider))
+        addSlider("Высота клавиш", Settings.rowHeights, options.rowHeight) { $0.rowHeight = $1 }
 
         let look = UIButton(type: .system, primaryAction: UIAction(title: "Темы, шрифты и цвета") { [weak self] _ in
             self?.onAppearance?()
@@ -40,6 +29,7 @@ final class SettingsPanel: ListPanel {
 
         addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
         addSwitch("Панель над клавишами", options.showsQuickPanel) { $0.showsQuickPanel = $1 }
+        addSlider("Высота панели", Settings.panelHeights, options.panelHeight) { $0.panelHeight = $1 }
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
         addSwitch("Свайп вверх листает вперёд", options.invertsSwipes) { $0.invertsSwipes = $1 }
@@ -110,14 +100,27 @@ final class SettingsPanel: ListPanel {
         onChange?()
     }
 
-    private func addSwitch(_ title: String, _ value: Bool, _ apply: @escaping (Settings, Bool) -> Void) {
-        let toggle = UISwitch()
-        toggle.isOn = value
-        toggle.addAction(UIAction { [weak self, weak toggle] _ in
-            guard let self, let toggle else { return }
-            apply(self.options, toggle.isOn)
+    private func addSlider(_ title: String, _ range: ClosedRange<Float>, _ value: Float,
+                           _ apply: @escaping (Settings, Float) -> Void) {
+        let slider = UISlider()
+        slider.minimumValue = range.lowerBound
+        slider.maximumValue = range.upperBound
+        slider.value = value
+        slider.isContinuous = false
+        slider.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        slider.addAction(UIAction { [weak self, weak slider] _ in
+            guard let self, let slider else { return }
+            apply(self.options, slider.value.rounded())
             self.onChange?()
         }, for: .valueChanged)
-        stack.addArrangedSubview(row(title, toggle))
+        stack.addArrangedSubview(row(title, slider))
+    }
+
+    private func addSwitch(_ title: String, _ value: Bool, _ apply: @escaping (Settings, Bool) -> Void) {
+        addSwitch(title, value) { [weak self] isOn in
+            guard let self else { return }
+            apply(self.options, isOn)
+            self.onChange?()
+        }
     }
 }

@@ -11,10 +11,13 @@ final class Settings {
     static let letterSizes: ClosedRange<Float> = 16 ... 32
     static let wordSizes: ClosedRange<Float> = 9 ... 18
     static let weightRange: ClosedRange<Float> = 0 ... 6
+    static let panelHeights: ClosedRange<Float> = 24 ... 48
+    static let percent: ClosedRange<Float> = 0 ... 100
 
     private init() {
         store.register(defaults: [
             "rowHeight": 54, "letterSize": 23, "wordSize": 11, "letterWeight": 3, "wordWeight": 3, "autocorrects": true,
+            "panelHeight": 30, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
             "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
     }
@@ -70,6 +73,40 @@ final class Settings {
     var wordWeight: Int {
         get { Int(clamp("wordWeight", Self.weightRange)) }
         set { store.set(newValue, forKey: "wordWeight") }
+    }
+    var panelHeight: Float {
+        get { clamp("panelHeight", Self.panelHeights) }
+        set { store.set(newValue, forKey: "panelHeight") }
+    }
+    var background: Background {
+        get { Background(rawValue: store.string(forKey: "background") ?? "") ?? .theme }
+        set { store.set(newValue.rawValue, forKey: "background") }
+    }
+    /// Grows with every new photo; 0 if there is none.
+    var photoVersion: Int {
+        get { store.integer(forKey: "photoVersion") }
+        set { store.set(newValue, forKey: "photoVersion") }
+    }
+    var tint: Float {
+        get { clamp("tint", Self.percent) }
+        set { store.set(newValue, forKey: "tint") }
+    }
+    var blur: Float {
+        get { clamp("blur", Self.percent) }
+        set { store.set(newValue, forKey: "blur") }
+    }
+    /// How high a pressed letter jumps, in percent of the key height.
+    var jump: Float {
+        get { clamp("jump", Self.percent) }
+        set { store.set(newValue, forKey: "jump") }
+    }
+    var highlightsKeys: Bool {
+        get { store.bool(forKey: "highlightsKeys") }
+        set { store.set(newValue, forKey: "highlightsKeys") }
+    }
+    var hasGlassKeys: Bool {
+        get { store.bool(forKey: "hasGlassKeys") }
+        set { store.set(newValue, forKey: "hasGlassKeys") }
     }
     var autocorrects: Bool {
         get { store.bool(forKey: "autocorrects") }

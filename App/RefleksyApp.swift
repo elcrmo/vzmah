@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,6 +12,9 @@ struct RefleksyApp: App {
 struct GuideView: View {
     @State private var isChoosingFont = false
     @State private var fontNote = "Файл TTF или OTF попадёт в буфер обмена. Потом на клавиатуре: настройки, «Темы, шрифты и цвета», «+ Из буфера»."
+
+    @State private var photo: PhotosPickerItem?
+    @State private var photoNote = "Фото попадёт в буфер обмена. Потом на клавиатуре: настройки, «Темы, шрифты и цвета», «+ Фото из буфера»."
 
     private let gestures = [
         ("arrow.right", "Вправо", "пробел и исправление слова, ещё раз: точка"),
@@ -38,7 +42,7 @@ struct GuideView: View {
                 Section("Включить на всём iPhone") {
                     Text("Настройки → Основные → Клавиатура → Клавиатуры → Новые клавиатуры → Refleksy")
                     Text("В любом поле нажми на глобус и выбери «Refleksy».")
-                    Text("Полный доступ нужен только кнопкам «Копировать», «Вырезать» и «Вставить». Refleksy ничего не отправляет в интернет.")
+                    Text("Полный доступ нужен кнопкам «Копировать», «Вырезать» и «Вставить», а ещё чтобы взять из буфера свой шрифт или фото. Refleksy ничего не отправляет в интернет.")
                     Button("Открыть настройки") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
@@ -46,6 +50,10 @@ struct GuideView: View {
                 Section("Свой шрифт") {
                     Button("Выбрать файл шрифта") { isChoosingFont = true }
                     Text(fontNote).foregroundStyle(.secondary)
+                }
+                Section("Фото на фоне") {
+                    PhotosPicker("Выбрать фото", selection: $photo, matching: .images)
+                    Text(photoNote).foregroundStyle(.secondary)
                 }
                 Section("Свайпы") {
                     ForEach(gestures, id: \.1) { gesture in
@@ -59,10 +67,23 @@ struct GuideView: View {
                 }
             }
             .navigationTitle("Refleksy")
+            .onChange(of: photo) { item in
+                if let item { Task { await copyPhoto(item) } }
+            }
             .fileImporter(isPresented: $isChoosingFont, allowedContentTypes: [.font]) { result in
                 if case .success(let url) = result { copyFont(url) }
             }
         }
+    }
+
+    @MainActor
+    private func copyPhoto(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self), let small = PhotoStore.shrink(data) else {
+            photoNote = "Не удалось прочитать фото."
+            return
+        }
+        UIPasteboard.general.setData(small, forPasteboardType: PhotoStore.clipboardType)
+        photoNote = "Фото в буфере. Теперь на клавиатуре: настройки, «Темы, шрифты и цвета», «+ Фото из буфера»."
     }
 
     private func copyFont(_ url: URL) {

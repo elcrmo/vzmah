@@ -77,6 +77,26 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "мир")
     }
 
+    func testMarksInARowHaveNoSpacesBetween() {
+        for (marks, expected) in [("?)", "Норм?) "), ("...", "Норм... "), (":)", "Норм:) "), ("?!»", "Норм?!» ")] {
+            let field = FakeField(), e = makeEngine(field)
+            e.typeWord("норм")
+            e.space()
+            for mark in marks { e.type(mark) }
+            XCTAssertEqual(field.textBeforeCursor, expected)
+        }
+        // The mark may also come from a second swipe right.
+        let field = FakeField(), e = makeEngine(field)
+        e.typeWord("норм")
+        e.space()
+        e.space()
+        e.type(")")
+        XCTAssertEqual(field.textBeforeCursor, "Норм.) ")
+        XCTAssertEqual(e.shift, .on)
+        e.type("(")
+        XCTAssertEqual(field.textBeforeCursor, "Норм.) (")
+    }
+
     func testPunctuationKeyAttachesToWord() {
         let e = makeEngine(field)
         e.typeWord("привет"); e.space(); e.type(","); e.typeWord("мир"); e.type("!")

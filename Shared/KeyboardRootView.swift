@@ -45,6 +45,7 @@ final class KeyboardRootView: UIInputView {
     private let engine: Engine
     private let target: TextTarget
     private let options = Settings.shared
+    private let background = BackgroundView()
     private let keys = KeysView()
     private let words = WordsView()
     private let quickPanel = QuickPanel()
@@ -53,6 +54,7 @@ final class KeyboardRootView: UIInputView {
     private var page = KeyboardPage.letters
     private var height: NSLayoutConstraint!
     private var quickHeight: NSLayoutConstraint!
+    private var wordsHeight: NSLayoutConstraint!
     /// The field reports our own edits back to us half way through; those are ignored.
     private var isEditing = false
     /// Counts edits, so that a cursor on its way to the start or end stops when typing goes on.
@@ -82,23 +84,28 @@ final class KeyboardRootView: UIInputView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func buildViews() {
-        for view in [quickPanel, keys, words] {
+        for view in [background, quickPanel, keys, words] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         height = heightAnchor.constraint(equalToConstant: 260)
         height.priority = UILayoutPriority(999)
+        wordsHeight = words.heightAnchor.constraint(equalToConstant: WordsView.height)
         quickHeight = quickPanel.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             height,
             quickHeight,
+            wordsHeight,
+            background.leadingAnchor.constraint(equalTo: leadingAnchor),
+            background.trailingAnchor.constraint(equalTo: trailingAnchor),
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.bottomAnchor.constraint(equalTo: bottomAnchor),
             quickPanel.leadingAnchor.constraint(equalTo: leadingAnchor),
             quickPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
             quickPanel.topAnchor.constraint(equalTo: topAnchor),
             words.leadingAnchor.constraint(equalTo: leadingAnchor),
             words.trailingAnchor.constraint(equalTo: trailingAnchor),
             words.topAnchor.constraint(equalTo: keys.topAnchor),
-            words.heightAnchor.constraint(equalToConstant: WordsView.height),
             keys.leadingAnchor.constraint(equalTo: leadingAnchor),
             keys.trailingAnchor.constraint(equalTo: trailingAnchor),
             keys.topAnchor.constraint(equalTo: quickPanel.bottomAnchor),
@@ -173,7 +180,8 @@ final class KeyboardRootView: UIInputView {
         let look = Look(options)
         words.apply(look)
         keys.look = look
-        quickPanel.show(options.quickButtons, look: look)
+        background.apply(look)
+        quickPanel.show(options.quickButtons, look: look, height: CGFloat(options.panelHeight))
         updateHeight()
         refresh()
     }
@@ -189,8 +197,10 @@ final class KeyboardRootView: UIInputView {
     private func updateHeight() {
         let isLandscape = traitCollection.verticalSizeClass == .compact
         let row = isLandscape ? min(CGFloat(options.rowHeight), 38) : CGFloat(options.rowHeight)
-        quickHeight.constant = options.showsQuickPanel ? QuickPanel.height : 0
-        let fullHeight = quickHeight.constant + KeysView.topInset + row * (showsBottomRow ? 4 : 3)
+        quickHeight.constant = options.showsQuickPanel ? CGFloat(options.panelHeight) : 0
+        keys.topInset = KeysView.topInset(rowHeight: row, wordSize: CGFloat(options.wordSize))
+        wordsHeight.constant = WordsView.height(wordSize: CGFloat(options.wordSize))
+        let fullHeight = quickHeight.constant + keys.topInset + row * (showsBottomRow ? 4 : 3)
         // Lists need room even when the keyboard itself is low.
         let isRoomy = overlay == nil || overlay is EmojiPanel
         let listHeight: CGFloat = overlay is AppearancePanel ? 440 : 260
@@ -221,17 +231,24 @@ final class KeyboardRootView: UIInputView {
             view.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         overlay = view
+        setKeysHidden(true)
         updateHeight()
     }
 
     private func dismissOverlay(message: String? = nil) {
         overlay?.removeFromSuperview()
         overlay = nil
+        setKeysHidden(false)
         page = .letters
         rebuildLayout()
         updateHeight()
         self.message = message
         refresh()
+    }
+
+    /// Screens may be see-through, but only down to the background.
+    private func setKeysHidden(_ isHidden: Bool) {
+        for view in [quickPanel, keys, words] { view.isHidden = isHidden }
     }
 
     private func showSettings() {
@@ -261,7 +278,7 @@ final class KeyboardRootView: UIInputView {
     }
 
     private func showEmoji() {
-        let emoji = EmojiPanel(theme: options.theme, lettersTitle: engine.language == .russian ? "АБВ" : "ABC")
+        let emoji = EmojiPanel(look: Look(options), lettersTitle: engine.language == .russian ? "АБВ" : "ABC")
         emoji.onPick = { [weak self] text in
             self?.options.noteEmoji(text)
             self?.edit { $0.insert(text) }

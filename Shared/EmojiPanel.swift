@@ -40,9 +40,10 @@ final class EmojiPanel: UIView {
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
     private var tabButtons: [UIButton] = []
 
-    init(theme: Theme, lettersTitle: String) {
+    init(look: Look, lettersTitle: String) {
+        let theme = look.theme
         super.init(frame: .zero)
-        backgroundColor = theme[.row1]
+        backgroundColor = look.band(0)
         flow.scrollDirection = .horizontal
         flow.minimumLineSpacing = 0
         flow.minimumInteritemSpacing = 0

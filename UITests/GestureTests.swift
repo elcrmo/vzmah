@@ -172,6 +172,32 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(text.lowercased().hasSuffix("😀я"), text)
     }
 
+    func testGlassAndPhoto() {
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 900)).jpegData(withCompressionQuality: 0.9) { context in
+            for index in 0 ..< 12 {
+                UIColor(hue: CGFloat(index) / 12, saturation: 0.8, brightness: 0.8, alpha: 1).setFill()
+                context.fill(CGRect(x: index * 100, y: 0, width: 100, height: 900))
+            }
+        }
+        UIPasteboard.general.setData(photo, forPasteboardType: "public.jpeg")
+        point(0.07, 3).press(forDuration: 0.9)
+        app.buttons["Темы, шрифты и цвета"].tap()
+        XCTAssertTrue(app.buttons["Стекло"].waitForExistence(timeout: 5))
+        app.buttons["Стекло"].tap()
+        app.switches.firstMatch.tap()
+        saveScreenshot("glass-settings")
+        app.buttons["+ Фото из буфера"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.buttons["Удалить фото"].waitForExistence(timeout: 10))
+        saveScreenshot("photo-settings")
+        app.buttons["Готово"].tap()
+        type("превет")
+        saveScreenshot("photo")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Привет ")
+    }
+
     func testAppearance() {
         point(0.07, 3).press(forDuration: 0.9)
         app.buttons["Темы, шрифты и цвета"].tap()

@@ -54,12 +54,6 @@ struct Theme: Codable, Equatable {
         }
     }
 
-    /// The colour behind a key row; the last row is the one with the space key.
-    func band(_ row: Int) -> UIColor {
-        let roles: [ColorRole] = [.row1, .row2, .row3, .bottomRow]
-        return self[roles[min(row, 3)]]
-    }
-
     static let builtIn = [
         Theme("Ночь", [0x1D2027, 0x242831, 0x2B303B, 0x1D2027], text: 0xF4F5F7),
         Theme("Закат", [0xB23A48, 0xC8553D, 0xD9742B, 0x8E2F3C], text: 0xFFFFFF),
@@ -69,9 +63,24 @@ struct Theme: Codable, Equatable {
     ]
 }
 
+/// What lies under the coloured rows.
+enum Background: String { case theme, glass, photo }
+
 /// The theme and the fonts, ready for drawing.
 struct Look: Equatable {
+    struct Photo: Equatable {
+        let version: Int
+        let blur: Int
+    }
+
     let theme: Theme
+    let photo: Photo?
+    /// How much of the rows' colour is left over glass or a photo.
+    private let tint: CGFloat
+    let hasGlassKeys: Bool
+    let highlightsKeys: Bool
+    /// How high a pressed letter jumps, in key heights.
+    let jump: CGFloat
     let letterFont: UIFont
     let wordFont: UIFont
 
@@ -79,7 +88,19 @@ struct Look: Equatable {
 
     init(_ options: Settings) {
         theme = options.theme
+        photo = options.background == .photo ? Photo(version: options.photoVersion, blur: Int(options.blur)) : nil
+        tint = options.background == .theme ? 1 : CGFloat(options.tint) / 100
+        hasGlassKeys = options.hasGlassKeys
+        highlightsKeys = options.highlightsKeys
+        jump = CGFloat(options.jump) / 100
         letterFont = FontStore.font(options.font, size: CGFloat(options.letterSize), weight: Look.weights[options.letterWeight])
         wordFont = FontStore.font(options.font, size: CGFloat(options.wordSize), weight: Look.weights[options.wordWeight])
+    }
+
+    /// The colour behind a key row; the last row is the one with the space key.
+    func band(_ row: Int) -> UIColor {
+        let roles: [ColorRole] = [.row1, .row2, .row3, .bottomRow]
+        let color = theme[roles[min(row, 3)]]
+        return color.withAlphaComponent(color.cgColor.alpha * tint)
     }
 }

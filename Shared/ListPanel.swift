@@ -56,6 +56,15 @@ class ListPanel: UIView {
         return row
     }
 
+    func addSwitch(_ title: String, _ value: Bool, _ apply: @escaping (Bool) -> Void) {
+        let toggle = UISwitch()
+        toggle.isOn = value
+        toggle.addAction(UIAction { [weak toggle] _ in
+            if let toggle { apply(toggle.isOn) }
+        }, for: .valueChanged)
+        stack.addArrangedSubview(row(title, toggle))
+    }
+
     func iconButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system, primaryAction: UIAction { _ in action() })
         button.setImage(UIImage(systemName: symbol), for: .normal)

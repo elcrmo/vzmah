@@ -33,7 +33,6 @@ extension QuickButton {
 
 /// The strip above the keys: pages of buttons, then a page of digits.
 final class QuickPanel: UIView {
-    static let height: CGFloat = 44
     private static let buttonsPerPage = 10
 
     var onButton: ((QuickButton) -> Void)?
@@ -49,6 +48,8 @@ final class QuickPanel: UIView {
     private let pages = UIStackView()
     private var buttons: [QuickButton] = []
     private var look = Look(Settings.shared)
+    private var fullHeight: NSLayoutConstraint!
+    private var symbolSize: CGFloat = 17
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -60,11 +61,12 @@ final class QuickPanel: UIView {
         pages.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pager)
         pager.addSubview(pages)
+        fullHeight = pager.heightAnchor.constraint(equalToConstant: 30)
         NSLayoutConstraint.activate([
             pager.leadingAnchor.constraint(equalTo: leadingAnchor),
             pager.trailingAnchor.constraint(equalTo: trailingAnchor),
             pager.topAnchor.constraint(equalTo: topAnchor),
-            pager.heightAnchor.constraint(equalToConstant: Self.height),
+            fullHeight,
             pages.leadingAnchor.constraint(equalTo: pager.contentLayoutGuide.leadingAnchor),
             pages.trailingAnchor.constraint(equalTo: pager.contentLayoutGuide.trailingAnchor),
             pages.topAnchor.constraint(equalTo: pager.contentLayoutGuide.topAnchor),
@@ -75,11 +77,13 @@ final class QuickPanel: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ buttons: [QuickButton], look: Look) {
-        guard pages.arrangedSubviews.isEmpty || buttons != self.buttons || look != self.look else { return }
+    func show(_ buttons: [QuickButton], look: Look, height: CGFloat) {
+        guard buttons != self.buttons || look != self.look || height != fullHeight.constant || pages.arrangedSubviews.isEmpty else { return }
+        fullHeight.constant = height
+        symbolSize = min(17, height * 0.5)
         self.buttons = buttons
         self.look = look
-        backgroundColor = look.theme[.row1]
+        backgroundColor = look.band(0)
         pages.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var items = buttons.filter { !$0.isHidden }.map { item in
             button(symbol: item.symbol, title: item.title) { [weak self] in self?.onButton?(item) }
@@ -106,11 +110,11 @@ final class QuickPanel: UIView {
     private func button(symbol: String?, title: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system, primaryAction: UIAction { _ in action() })
         if let symbol {
-            let configuration = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+            let configuration = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .medium)
             button.setImage(UIImage(systemName: symbol, withConfiguration: configuration), for: .normal)
         } else {
             button.setTitle(title, for: .normal)
-            button.titleLabel?.font = look.letterFont.withSize(20)
+            button.titleLabel?.font = look.letterFont.withSize(symbolSize + 2)
         }
         button.tintColor = look.theme[.letters]
         button.accessibilityLabel = title

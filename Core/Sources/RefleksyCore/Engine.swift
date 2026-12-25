@@ -49,7 +49,8 @@ public final class Engine {
     }
 
     static let punctuation = [".", ",", "?", "!", ":", ";", "…", " —"]
-    private static let attached: Set<Character> = [".", ",", "?", "!", ":", ";", "…", ")"]
+    private static let attached: Set<Character> = [".", ",", "?", "!", ":", ";", "…", ")", "]", "}", "»"]
+    private static let closing: Set<Character> = [")", "]", "}", "»"]
     private static let sentenceEnds: Set<Character> = [".", "!", "?", "…"]
 
     public private(set) var language: Language
@@ -103,7 +104,9 @@ public final class Engine {
     private func typeSymbol(_ character: Character) {
         if case .composing(let taps) = state { commit(taps, trailing: "") }
         let text = target.textBeforeCursor
-        if Self.attached.contains(character), hasAutomaticSpace, text.hasSuffix(" ") {
+        // The space that came with a word or an earlier mark moves behind this one: "да? )" becomes "да?) ".
+        let followsMark = text.dropLast().last.map(Self.attached.contains) ?? false
+        if Self.attached.contains(character), !target.hasSelection, text.hasSuffix(" "), hasAutomaticSpace || followsMark {
             target.deleteBackward()
             target.insert("\(character) ")
         } else {
@@ -412,13 +415,15 @@ public final class Engine {
         seenText = text
         if shift == .locked { return }
         let trimmed = text.reversed().drop { $0 == " " }
+        // "Да?) " ends a sentence too.
+        let sentence = trimmed.drop(while: Self.closing.contains)
         switch capitalization {
         case .none: shift = .off
         case .all: shift = .on
         case .words: shift = text.last.map { $0.isWhitespace } ?? true ? .on : .off
         case .sentences:
             if let last = trimmed.first {
-                let ended = Self.sentenceEnds.contains(last) && text.last == " "
+                let ended = sentence.first.map(Self.sentenceEnds.contains) == true && text.last == " "
                 shift = ended || last.isNewline ? .on : .off
             } else {
                 shift = .on
