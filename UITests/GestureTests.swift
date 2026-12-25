@@ -14,7 +14,6 @@ final class GestureTests: XCTestCase {
             rows = 3
             app.launchArguments = ["-showsBottomRow", "NO"]
         }
-        if name.contains("OneHand") { app.launchArguments = ["-side", "right"] }
         if name.contains("Appearance") { app.launchArguments = ["-highlightsKeys", "YES"] }
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
@@ -153,6 +152,11 @@ final class GestureTests: XCTestCase {
     func testOneHand() {
         // The keys take the right 82% of the width, and words are drawn at once.
         func narrow(_ column: CGFloat, _ row: CGFloat) -> XCUICoordinate { point(0.18 + 0.82 * (column + 0.5) / 11, row) }
+        app.buttons["Настройки"].tap()
+        XCTAssertTrue(app.buttons["Справа"].waitForExistence(timeout: 5))
+        app.buttons["Справа"].tap()
+        app.buttons["Готово"].tap()
+        XCTAssertTrue(app.buttons["Во всю ширину"].waitForExistence(timeout: 5))
         saveScreenshot("one-hand")
         glide(from: narrow(8, 1), to: narrow(3, 1))
         XCTAssertEqual(text, "Да")
