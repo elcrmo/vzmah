@@ -225,16 +225,9 @@ public final class Engine {
         if target.hasSelection { return backspace() }
         let text = target.textBeforeCursor
         var count = 0
-        var rest = Substring(text)
+        var rest = text, kept = ""
         func drop(while matches: (Character) -> Bool) {
             while let last = rest.last, matches(last) { rest.removeLast(); count += 1 }
-        }
-        if case .punctuation(let index, " ") = state, text.hasSuffix(Self.punctuation[index] + " ") {
-            for _ in 0 ..< Self.punctuation[index].count + 1 { target.deleteBackward() }
-            target.insert(" ")
-            let rest = String(text.dropLast(Self.punctuation[index].count + 1)) + " "
-            state = recalled(in: rest)
-            return finish(before: rest)
         }
         drop { $0 == " " }
         if let last = rest.last, last.isNewline {
@@ -242,11 +235,17 @@ public final class Engine {
         } else if let last = rest.last, Self.isWordCharacter(last) || last.isNumber {
             drop { Self.isWordCharacter($0) || $0.isNumber }
         } else {
-            drop { !$0.isWhitespace && !Self.isWordCharacter($0) && !$0.isNumber }
+            // Marks go one by one, and the space after them stays: "да?! " becomes "да? ".
+            let hasSpace = count > 0
+            if rest.popLast() != nil { count += 1 }
+            if hasSpace, let last = rest.last, !last.isWhitespace { kept = " " }
         }
         for _ in 0 ..< max(count, 1) { target.deleteBackward() }
-        state = recalled(in: String(rest))
-        finish(before: String(rest))
+        if !kept.isEmpty { target.insert(kept) }
+        let left = rest + kept
+        state = recalled(in: left)
+        if case .idle = state, left.hasSuffix(" ") { state = mark(at: left) }
+        finish(before: left)
     }
 
     /// Swipe down.

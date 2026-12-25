@@ -70,6 +70,21 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "")
     }
 
+    func testSwipeLeftDeletesMarksOneByOne() {
+        let e = makeEngine(field)
+        e.typeWord("норм"); e.space()
+        for mark in "?!)" { e.type(mark) }
+        for expected in ["Норм?! ", "Норм? ", "Норм ", ""] {
+            e.deleteWord()
+            XCTAssertEqual(field.textBeforeCursor, expected)
+        }
+        for (text, expected) in [("да?!", "да?"), ("да — ", "да "), ("(", ""), ("да\n...", "да\n..")] {
+            let field = FakeField(text), e = makeEngine(field)
+            e.deleteWord()
+            XCTAssertEqual(field.textBeforeCursor, expected)
+        }
+    }
+
     func testDeleteWordOnNewlineRemovesOnlyTheNewline() {
         let e = makeEngine(field)
         field.textBeforeCursor = "мир\n"
