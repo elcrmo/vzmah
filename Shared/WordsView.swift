@@ -73,9 +73,13 @@ final class WordsView: UIView {
 
     func show(_ bar: Engine.Bar, notice message: String?) {
         let isSameList = bar.items == self.bar.items && message == notice.text
-        if isSameList && bar.selected == self.bar.selected { return }
+        if isSameList && bar == self.bar { return }
+        let isSameChoice = bar.selected == self.bar.selected
         self.bar = bar
-        if isSameList {
+        if isSameList && isSameChoice {
+            UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveLinear],
+                           animations: fade)
+        } else if isSameList {
             // The words slide past the middle, and quick swipes carry on from where they are.
             UIView.performWithoutAnimation(tint)
             UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut],
@@ -106,7 +110,14 @@ final class WordsView: UIView {
         move()
     }
 
+    /// The choices for the last word go out letter by letter as the next one is typed.
+    private func fade() {
+        let steps: [CGFloat] = [1, 0.95, 0.75, 0.45]
+        for word in words { word.alpha = bar.age < steps.count ? steps[bar.age] : 0 }
+    }
+
     private func tint() {
+        fade()
         for (index, word) in words.enumerated() { word.setOffset(index - bar.selected) }
     }
 

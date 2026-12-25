@@ -24,10 +24,13 @@ public final class Engine {
     public struct Bar: Equatable {
         public var items: [String] = []
         public var selected = 0
+        /// Letters typed since these choices were made. They fade with each one.
+        public var age = 0
 
-        public init(items: [String] = [], selected: Int = 0) {
+        public init(items: [String] = [], selected: Int = 0, age: Int = 0) {
             self.items = items
             self.selected = selected
+            self.age = age
         }
     }
 
@@ -47,7 +50,8 @@ public final class Engine {
         case idle
         case composing([Tap])
         case committed(Committed)
-        case punctuation(Int)
+        /// Which mark, and the text after it that belongs to it: " " or nothing.
+        case punctuation(Int, trailing: String)
     }
 
     static let punctuation = [".", ",", "?", "!", ":", ";", "…", " —"]
@@ -69,8 +73,14 @@ public final class Engine {
     private var state: State = .idle
     /// The latest commits, so that erasing back to a word brings its choices back.
     private var history: [Committed] = []
+    /// The word or mark before the letters being typed: swipes still revise it.
+    private var previous: State = .idle
+    /// Letters typed since `previous` was last revised.
+    private var previousAge = 0
     /// Words the user chose over a correction. Not corrected again this session.
     private var accepted: Set<String> = []
+    /// Names the user wants in lower case this session.
+    private var uncapitalized: Set<String> = []
     /// Text that `shift` was last worked out from.
     private var seenText: String?
 
@@ -94,7 +104,13 @@ public final class Engine {
         guard isLetter else { return typeSymbol(character) }
         let shown = shift == .off ? character : Character(character.uppercased())
         var taps: [Tap] = []
-        if case .composing(let existing) = state, !target.hasSelection { taps = existing }
+        if case .composing(let existing) = state, !target.hasSelection {
+            taps = existing
+            previousAge += 1
+        } else {
+            previous = target.hasSelection ? .idle : state
+            previousAge = 1
+        }
         if taps.isEmpty, !target.hasSelection {
             // The cursor may be at the end of a word typed earlier.
             taps = trailingWord(of: target.textBeforeCursor).map { Tap($0) }
@@ -113,10 +129,11 @@ public final class Engine {
         if Self.attached.contains(character), !target.hasSelection, text.hasSuffix(" "), hasAutomaticSpace || followsMark {
             target.deleteBackward()
             target.insert("\(character) ")
+            state = mark(at: target.textBeforeCursor)
         } else {
             target.insert(String(character))
+            state = .idle
         }
-        state = .idle
         finish()
     }
 
@@ -141,10 +158,10 @@ public final class Engine {
            let last = text.dropLast().last, last.isLetter || last.isNumber || last == ")" {
             target.deleteBackward()
             target.insert(Self.punctuation[0] + " ")
-            state = .punctuation(0)
+            state = .punctuation(0, trailing: " ")
         } else {
             target.insert(" ")
-            state = .idle
+            state = text.hasSuffix(" ") ? .idle : mark(at: text + " ")
         }
         finish()
     }
@@ -168,9 +185,11 @@ public final class Engine {
         target.deleteBackward()
         if case .composing(let taps) = state, taps.count > 1 {
             state = .composing(Array(taps.dropLast()))
+            previousAge = max(previousAge - 1, 0)
         } else {
             let word = trailingWord(of: String(remaining))
             state = word.isEmpty ? recalled(in: String(remaining)) : .composing(word.map { Tap($0) })
+            previous = .idle
         }
         finish(before: String(remaining))
     }
@@ -185,11 +204,12 @@ public final class Engine {
         func drop(while matches: (Character) -> Bool) {
             while let last = rest.last, matches(last) { rest.removeLast(); count += 1 }
         }
-        if case .punctuation(let index) = state, text.hasSuffix(Self.punctuation[index] + " ") {
+        if case .punctuation(let index, " ") = state, text.hasSuffix(Self.punctuation[index] + " ") {
             for _ in 0 ..< Self.punctuation[index].count + 1 { target.deleteBackward() }
             target.insert(" ")
-            state = .idle
-            return finish()
+            let rest = String(text.dropLast(Self.punctuation[index].count + 1)) + " "
+            state = recalled(in: rest)
+            return finish(before: rest)
         }
         drop { $0 == " " }
         if let last = rest.last, last.isNewline {
@@ -210,14 +230,8 @@ public final class Engine {
     /// Swipe up. On the typed word itself it teaches or forgets that word.
     public func previousOption() { step(-1) }
 
-    /// A tap on the suggestion bar.
-    public func choose(_ index: Int) {
-        notice = nil
-        guard bar.items.indices.contains(index) else { return }
-        if case .composing(let taps) = state { commit(taps, trailing: " ") }
-        select(index)
-        finish()
-    }
+    /// Takes the message about a learned word away again.
+    public func clearNotice() { notice = nil }
 
     /// Call after changing `autocorrects` or `capitalization`.
     public func optionsChanged() { finish() }
@@ -250,8 +264,8 @@ public final class Engine {
         case .committed(let commit):
             if text.hasSuffix(commit.word + commit.trailing) { return }
             state = .idle
-        case .punctuation(let index):
-            if text.hasSuffix(Self.punctuation[index] + " ") { return }
+        case .punctuation(let index, let trailing):
+            if text.hasSuffix(Self.punctuation[index] + trailing) { return }
             state = .idle
         }
         finish()
@@ -338,6 +352,14 @@ public final class Engine {
         text.hasSuffix(" ") ? recall(in: text).map(State.committed) ?? .idle : .idle
     }
 
+    /// The mark at the end of `text`, ready to be swapped for another.
+    private func mark(at text: String) -> State {
+        let trailing = text.hasSuffix(" ") ? " " : ""
+        guard autocorrects, let last = text.dropLast(trailing.count).last,
+              let index = Self.punctuation.firstIndex(of: String(last)) else { return .idle }
+        return .punctuation(index, trailing: trailing)
+    }
+
     /// The typed word first, then dictionary words, and which one autocorrect picks.
     private func options(for taps: [Tap]) -> ([String], Int) {
         let typed = String(taps.map(\.character))
@@ -347,6 +369,16 @@ public final class Engine {
         for candidate in result.candidates {
             let word = matchCase(of: typed, candidate.word)
             if !options.contains(word) { options.append(word) }
+        }
+        let lower = typed.lowercased()
+        let spelling = corrector.lexicon.spelling(of: lower)
+        if spelling != .plain {
+            let name = matchCase(of: typed, spelling == .both ? Self.capitalized(lower) : lower)
+            if name != typed {
+                options.removeAll { $0 == name }
+                options.insert(name, at: 1)
+                if result.replacement == nil, spelling != .both, !uncapitalized.contains(lower) { return (options, 1) }
+            }
         }
         guard let replacement = result.replacement, !accepted.contains(typed.lowercased()) else {
             // "i" is a word, but it is always written as a capital.
@@ -359,6 +391,11 @@ public final class Engine {
     private func matchCase(of typed: String, _ word: String) -> String {
         let letters = typed.filter(\.isLetter)
         if letters.count > 1, letters.allSatisfy(\.isUppercase) { return word.uppercased() }
+        switch correctors[language]?.lexicon.spelling(of: word) {
+        case .name: return Self.capitalized(word)
+        case .abbreviation: return word.uppercased()
+        default: break
+        }
         let isPronoun = language == .english && (word == "i" || word.hasPrefix("i'"))
         if letters.first?.isUppercase == true || isPronoun {
             return word.prefix(1).uppercased() + word.dropFirst()
@@ -366,74 +403,117 @@ public final class Engine {
         return word
     }
 
+    /// Нью-Йорк, but Ростов-на-Дону.
+    private static func capitalized(_ word: String) -> String {
+        word.split(separator: "-", omittingEmptySubsequences: false)
+            .map { $0 == "на" ? String($0) : $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: "-")
+    }
+
     private func step(_ direction: Int) {
         notice = nil
         if target.hasSelection { return }
         switch state {
         case .composing(let taps):
-            if var old = recall(in: target.textBeforeCursor), old.word == String(taps.map(\.character)) {
+            let text = target.textBeforeCursor
+            let typed = String(taps.map(\.character))
+            if var old = recall(in: text), old.word == typed {
                 target.insert(" ")
                 old.trailing = " "
                 state = .committed(old)
+            } else if text.hasSuffix(typed), revisePrevious(direction, before: taps) {
+                return finish()
             } else {
                 commit(taps, trailing: " ")
             }
-        case .idle: reopenLastWord()
+        case .idle: state = lastChoice(in: target.textBeforeCursor)
         case .committed, .punctuation: break
         }
+        turn(direction)
+        finish()
+    }
+
+    /// Changes the word or mark before the word being typed. False if there is none.
+    private func revisePrevious(_ direction: Int, before taps: [Tap]) -> Bool {
+        let typed = String(taps.map(\.character))
+        let choice = lastChoice(in: String(target.textBeforeCursor.dropLast(typed.count)))
+        if case .idle = choice { return false }
+        state = choice
+        let endedSentence = endsSentence
+        turn(direction, followedBy: typed)
+        previous = state
+        previousAge = 0
+        var taps = taps
+        // "Да, но" becomes "Да. Но", and back.
+        if endsSentence != endedSentence, capitalization == .sentences, taps.dropFirst().allSatisfy({ $0.character.isLowercase }) {
+            let first = String(taps[0].character)
+            taps[0].character = Character(endsSentence ? first.uppercased() : first.lowercased())
+            replace(typed, with: String(taps.map(\.character)))
+        }
+        state = .composing(taps)
+        return true
+    }
+
+    private var endsSentence: Bool {
+        guard case .punctuation(let index, _) = state, let mark = Self.punctuation[index].last else { return false }
+        return Self.sentenceEnds.contains(mark)
+    }
+
+    private func turn(_ direction: Int, followedBy tail: String = "") {
         switch state {
         case .committed(let commit):
             let next = commit.selected + direction
-            if next < 0 { toggleLearned(commit.word) } else { select(next) }
-        case .punctuation(let index):
+            if next < 0 { toggleLearned(commit.word) } else { select(next, followedBy: tail) }
+        case .punctuation(let index, _):
             let count = Self.punctuation.count
-            select((index + direction + count) % count)
+            select((index + direction + count) % count, followedBy: tail)
         case .idle, .composing: break
         }
-        finish()
     }
 
     private func toggleLearned(_ word: String) {
         guard let words = personal[language] else { return }
         if words.contains(word) {
             words.forget(word)
-            notice = "− \(word)"
+            notice = "Забыто \(word.lowercased())"
         } else {
             words.learn(word)
-            notice = "+ \(word)"
+            notice = "Выучено \(word.lowercased())"
         }
     }
 
-    private func select(_ index: Int) {
+    /// `tail` is what has been typed after the word or mark; it stays.
+    private func select(_ index: Int, followedBy tail: String = "") {
         switch state {
         case .committed(var commit):
             guard commit.options.indices.contains(index), index != commit.selected else { return }
-            let old = commit.word + commit.trailing
+            let old = commit.word + commit.trailing + tail
             guard target.textBeforeCursor.hasSuffix(old) else { state = .idle; return }
             commit.selected = index
-            replace(old, with: commit.word + commit.trailing)
-            accepted.insert(commit.word.lowercased())
+            replace(old, with: commit.word + commit.trailing + tail)
+            let lower = commit.word.lowercased()
+            accepted.insert(lower)
+            if commit.word == lower { uncapitalized.insert(lower) } else { uncapitalized.remove(lower) }
             history = history.suffix(30) + [commit]
             state = .committed(commit)
-        case .punctuation(let current):
+        case .punctuation(let current, let trailing):
             guard Self.punctuation.indices.contains(index), index != current else { return }
-            let old = Self.punctuation[current] + " "
+            let old = Self.punctuation[current] + trailing + tail
             guard target.textBeforeCursor.hasSuffix(old) else { state = .idle; return }
-            replace(old, with: Self.punctuation[index] + " ")
-            state = .punctuation(index)
+            replace(old, with: Self.punctuation[index] + trailing + tail)
+            state = .punctuation(index, trailing: trailing)
         case .idle, .composing: break
         }
     }
 
-    /// Makes the word before the cursor revisable again.
-    private func reopenLastWord() {
-        let text = target.textBeforeCursor
-        if let old = recall(in: text) { return state = .committed(old) }
+    /// The word or mark at the end of `text`, ready to be revised.
+    private func lastChoice(in text: String) -> State {
+        if let old = recall(in: text) { return .committed(old) }
         let trailing = text.hasSuffix(" ") ? " " : ""
         let word = trailingWord(of: String(text.dropLast(trailing.count)))
-        guard !word.isEmpty else { return }
+        guard !word.isEmpty else { return mark(at: text) }
         let taps = word.map { Tap($0) }
-        state = .committed(Committed(typed: taps, options: options(for: taps).0, selected: 0, trailing: trailing))
+        return .committed(Committed(typed: taps, options: options(for: taps).0, selected: 0, trailing: trailing))
     }
 
     /// Replaces `old` right before the cursor, touching only what differs.
@@ -474,11 +554,18 @@ public final class Engine {
     private func refreshBar() {
         switch state {
         case .idle: bar = Bar()
-        case .composing(let taps):
-            let (options, chosen) = options(for: taps)
-            bar = Bar(items: options, selected: chosen)
-        case .committed(let commit): bar = Bar(items: commit.options, selected: commit.selected)
-        case .punctuation(let index): bar = Bar(items: Self.punctuation, selected: index)
+        case .composing:
+            bar = bar(for: previous)
+            bar.age = previousAge
+        case .committed, .punctuation: bar = bar(for: state)
+        }
+    }
+
+    private func bar(for state: State) -> Bar {
+        switch state {
+        case .idle, .composing: return Bar()
+        case .committed(let commit): return Bar(items: commit.options, selected: commit.selected)
+        case .punctuation(let index, _): return Bar(items: Self.punctuation, selected: index)
         }
     }
 

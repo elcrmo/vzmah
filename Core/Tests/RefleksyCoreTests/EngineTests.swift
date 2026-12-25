@@ -124,6 +124,76 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "Превет ")
     }
 
+    func testSwipesRevisePreviousWordWhileTheNextIsTyped() {
+        let e = makeEngine(field)
+        e.typeWord("превет"); e.space()
+        let choices = e.bar.items
+        e.typeWord("ми")
+        XCTAssertEqual(e.bar, .init(items: choices, selected: e.bar.selected, age: 2))
+        e.previousOption()
+        XCTAssertEqual(field.textBeforeCursor, "Превет ми")
+        XCTAssertEqual(e.bar.age, 0)
+        e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, "Привет ми")
+        e.typeWord("р"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "Привет мир ")
+        e.previousOption()
+        XCTAssertTrue(field.textBeforeCursor.hasPrefix("Привет мир"), "after the space it is the new word's turn")
+    }
+
+    func testSwipesRevisePreviousMarkWhileTheNextIsTyped() {
+        for mark in [{ (e: Engine) in e.type(",") }, { e in e.space(); e.nextOption() }] {
+            let field = FakeField(), e = makeEngine(field)
+            e.typeWord("привет"); e.space(); mark(e)
+            e.typeWord("как")
+            XCTAssertEqual(field.textBeforeCursor, "Привет, как")
+            e.nextOption()
+            XCTAssertEqual(field.textBeforeCursor, "Привет? Как")
+            e.previousOption()
+            XCTAssertEqual(field.textBeforeCursor, "Привет, как")
+            e.space()
+            XCTAssertEqual(field.textBeforeCursor, "Привет, как ")
+        }
+        // The mark typed right after the word, with the space by hand.
+        let field = FakeField(), e = makeEngine(field)
+        e.typeWord("привет"); e.type(","); e.space(); e.typeWord("м")
+        e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, "Привет? М")
+    }
+
+    func testFirstWordHasNothingBeforeItToRevise() {
+        let e = makeEngine(field)
+        e.typeWord("превет")
+        XCTAssertEqual(e.bar.items, [])
+        e.previousOption()
+        XCTAssertEqual(field.textBeforeCursor, "Превет ")
+    }
+
+    func testNamesGetCapitals() {
+        for (typed, written) in [("маша", "Маша"), ("москве", "Москве"), ("сша", "США"), ("нью-йорк", "Нью-Йорк"),
+                                 ("роза", "роза"), ("украинский", "украинский"), ("англиия", "Англии")] {
+            let field = FakeField("да "), e = makeEngine(field)
+            e.typeWord(typed); e.space()
+            XCTAssertEqual(field.textBeforeCursor, "да \(written) ")
+        }
+        let e = makeEngine(field, .english)
+        e.typeWord("so"); e.space(); e.typeWord("john"); e.space(); e.typeWord("will"); e.space(); e.typeWord("monday"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "So John will Monday ")
+    }
+
+    func testNameCanStayInLowerCase() {
+        let e = makeEngine(field)
+        field.textBeforeCursor = "да "
+        e.contextChanged()
+        e.typeWord("маша"); e.space(); e.previousOption()
+        XCTAssertEqual(field.textBeforeCursor, "да маша ")
+        e.typeWord("маша"); e.space()
+        XCTAssertEqual(field.textBeforeCursor, "да маша маша ")
+        // A word that is also a name offers the capital.
+        e.typeWord("роза"); e.space(); e.nextOption()
+        XCTAssertEqual(field.textBeforeCursor, "да маша маша Роза ")
+    }
+
     func testPunctuationKeyAttachesToWord() {
         let e = makeEngine(field)
         e.typeWord("привет"); e.space(); e.type(","); e.typeWord("мир"); e.type("!")
@@ -223,10 +293,9 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "первая\nвторая\nтр")
     }
 
-    func testBarChoice() {
+    func testChosenSpellingIsNotCorrectedAgain() {
         let e = makeEngine(field)
-        e.typeWord("превет")
-        e.choose(0)
+        e.typeWord("превет"); e.space(); e.previousOption()
         XCTAssertEqual(field.textBeforeCursor, "Превет ")
         e.typeWord("превет"); e.space()
         XCTAssertEqual(field.textBeforeCursor, "Превет превет ", "a word the user insisted on stays")

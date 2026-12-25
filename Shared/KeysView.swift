@@ -47,13 +47,15 @@ final class KeysView: UIView {
     }
 
     private final class Track {
-        let key: Key
+        var key: Key
         let start: CGPoint
         let began = Date()
         var current: CGPoint
         var showsAlternate = false
         /// The touch already did its job, so lifting the finger does nothing.
         var isSpent = false
+        /// A page key turns the page as soon as it is touched. A hold or a swipe still counts.
+        var hasTurnedPage = false
         var timer: Timer?
         /// Set once the finger has rested long enough to move the cursor.
         var isHeld = false
@@ -159,12 +161,12 @@ final class KeysView: UIView {
         settlePair()
         let resting = tracks.values.filter { !$0.isSpent && $0.swipe == nil }
         var partner = resting.count == 1 && touches.count == 1 ? resting[0] : nil
-        if let track = partner, track.isHeld || Date().timeIntervalSince(track.began) > 0.15 { partner = nil }
+        if let track = partner, track.isHeld || track.hasTurnedPage || Date().timeIntervalSince(track.began) > 0.15 { partner = nil }
         for track in resting where track !== partner { finish(track) }
         var added: [Track] = []
         for touch in touches {
             let point = touch.location(in: self)
-            let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - topInset) / max(rowHeight, 1)))
+            let key = key(at: point)
             let track = Track(key: key, start: point)
             tracks[touch] = track
             jump(key)
@@ -179,6 +181,10 @@ final class KeysView: UIView {
             pair.first.timer?.invalidate()
         } else {
             added.forEach(startHold)
+        }
+        if added.count == 1, pair == nil, case .page = added[0].key.kind {
+            added[0].hasTurnedPage = true
+            delegate?.keysView(self, tapped: added[0].key, at: nil)
         }
         setNeedsDisplay()
     }
@@ -211,11 +217,8 @@ final class KeysView: UIView {
     private func startSwipeHold(_ track: Track) {
         track.timer?.invalidate()
         if track.swipe == .left, track.key.kind != .space, track.key.kind != .backspace {
-            // Keep holding after a swipe left to go on deleting.
-            repeatAction(track, after: 0.5, every: 0.25) { [weak self] in
-                guard let self else { return }
-                self.delegate?.keysView(self, swiped: .left, from: track.key)
-            }
+            track.isSpent = true
+            deleteWords(track)
         }
         if track.swipe == .up, case .character(let c) = track.key.kind {
             // Keep holding after a swipe up to repeat the character.
@@ -225,6 +228,14 @@ final class KeysView: UIView {
             }
         }
         setNeedsDisplay()
+    }
+
+    /// A swipe left deletes at once; while the finger stays, more words follow, ever faster.
+    private func deleteWords(_ track: Track, pauses: ArraySlice<TimeInterval> = [0.4, 0.25, 0.13, 0.1]) {
+        delegate?.keysView(self, swiped: .left, from: track.key)
+        track.timer = Timer.scheduledTimer(withTimeInterval: pauses.first ?? 0.1, repeats: false) { [weak self] _ in
+            self?.deleteWords(track, pauses: pauses.dropFirst())
+        }
     }
 
     /// The two fingers were fast typing after all: the first key counts now, the second goes on.
@@ -286,12 +297,39 @@ final class KeysView: UIView {
         setNeedsDisplay()
     }
 
+    /// The keys changed under fingers that are already down: they press what is there now.
+    func carryTouchesOver() {
+        jumps.forEach { $0.layer.removeFromSuperlayer() }
+        jumps.removeAll()
+        for track in tracks.values where !track.isSpent && !track.hasTurnedPage {
+            track.key = key(at: track.start)
+            jump(track.key)
+        }
+        setNeedsDisplay()
+    }
+
+    private func key(at point: CGPoint) -> Key {
+        layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - topInset) / max(rowHeight, 1)))
+    }
+
+    /// Finds the fonts for the symbols early: the first look takes long enough to hold up a touch.
+    func prepareSymbols() {
+        let font = look.letterFont
+        let symbols = [KeyboardPage.numbers, .symbols]
+            .flatMap { Layout.make(language: language, page: $0, showsGlobe: false).rows.joined() }
+            .compactMap { key -> Character? in if case .character(let c) = key.kind { return c } else { return nil } }
+        DispatchQueue.global(qos: .utility).async {
+            _ = NSAttributedString(string: String(symbols), attributes: [.font: font]).size()
+        }
+    }
+
     private func finish(_ track: Track) {
         track.timer?.invalidate()
         land(track.key)
         guard !track.isSpent else { return }
         track.isSpent = true
         if track.cursorOrigin != nil { return }
+        if track.hasTurnedPage, track.swipe == nil || track.swipe == .right { return }
         if track.showsAlternate, let alternate = track.key.alternate {
             delegate?.keysView(self, picked: alternate)
         } else if let swipe = track.swipe {

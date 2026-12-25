@@ -140,7 +140,10 @@ final class KeyboardRootView: UIInputView {
     }
 
     /// The window gets its gestures only once the keyboard is on screen.
-    func didAppear() { keys.receiveTouchesAtOnce() }
+    func didAppear() {
+        keys.receiveTouchesAtOnce()
+        keys.prepareSymbols()
+    }
 
     // MARK: State
 
@@ -163,6 +166,17 @@ final class KeyboardRootView: UIInputView {
     private func refresh() {
         keys.shift = engine.shift
         words.show(engine.bar, notice: newShortcut == nil ? message ?? engine.notice : "Нажми клавишу для ярлыка")
+        if engine.notice != nil { hideNotice(after: 0.5) }
+    }
+
+    /// The words come back soon after "Выучено …".
+    private func hideNotice(after delay: TimeInterval) {
+        let edits = editCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.editCount == edits, self.engine.notice != nil else { return }
+            self.engine.clearNotice()
+            self.refresh()
+        }
     }
 
     /// Address fields always have the bottom row: it holds "@" or "/".
@@ -190,11 +204,11 @@ final class KeyboardRootView: UIInputView {
     }
 
     private func rebuildLayout() {
-        keys.cancelTouches()
         keys.page = page
         keys.language = engine.language
         keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe,
                                   showsBottomRow: showsBottomRow, field: traits.kind)
+        keys.carryTouchesOver()
     }
 
     private func updateHeight() {
@@ -438,7 +452,9 @@ extension KeyboardRootView: KeysViewDelegate {
             edit { $0.space() }
             keys.flashMiddleRow()
             if page != .letters { show(.letters) }
-        case .left: edit { $0.deleteWord() }
+        case .left:
+            edit { $0.deleteWord() }
+            keys.flashMiddleRow(.left)
         case .down:
             edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
             keys.flashMiddleRow(.down)

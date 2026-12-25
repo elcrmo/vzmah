@@ -3,7 +3,7 @@
 
 usage: extend_dictionaries.py DICTIONARIES_DIR
 Needs wordfreq, pymorphy3, pymorphy3-dicts-ru (pip) and hunspell with en_US (apt).
-Run it on freshly built lists: words already there keep their counts.
+Run it on freshly built lists: words already there keep their counts. Then run mark_names.py.
 """
 import sys
 from pathlib import Path

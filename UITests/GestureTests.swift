@@ -86,6 +86,24 @@ final class GestureTests: XCTestCase {
         XCTAssertEqual(text, "")
     }
 
+    func testPreviousWordAndQuickSymbols() {
+        type("превет")
+        swipe(from: middle, dx: 90, dy: 0)
+        type("да")
+        saveScreenshot("fading-words")
+        swipe(from: middle, dx: 0, dy: -70)
+        XCTAssertEqual(text, "Превет да")
+        saveScreenshot("previous-word")
+        swipe(from: middle, dx: 90, dy: 0)
+        point(0.07, 3).tap()
+        point(0.05, 0).tap()
+        XCTAssertEqual(text, "Превет да 1")
+        swipe(from: middle, dx: 90, dy: 0)
+        // Held after a swipe left, the finger deletes word after word.
+        swipe(from: middle, dx: -90, dy: 0, hold: 2.5)
+        XCTAssertEqual(text, "")
+    }
+
     func testShiftAndBackspaceGestures() {
         type("да")
         swipe(from: backspace, dx: 0, dy: -70)
