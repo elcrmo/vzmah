@@ -45,7 +45,12 @@ final class ButtonMaker: UIView {
             grid.addArrangedSubview(row)
         }
 
-        let stack = UIStackView(arrangedSubviews: [UIStackView(arrangedSubviews: [title, cancel]), preview, grid])
+        // The icons take all the height that the text leaves.
+        for view in [title, cancel, preview] { view.setContentHuggingPriority(.required, for: .vertical) }
+        grid.setContentHuggingPriority(UILayoutPriority(1), for: .vertical)
+
+        let header = UIStackView(arrangedSubviews: [title, cancel])
+        let stack = UIStackView(arrangedSubviews: [header, preview, grid])
         stack.axis = .vertical
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false

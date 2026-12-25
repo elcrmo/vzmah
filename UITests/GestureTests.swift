@@ -140,9 +140,11 @@ final class GestureTests: XCTestCase {
         app.buttons["Дом"].tap()
         XCTAssertEqual(text, "ДомДом Дом")
         // A swipe that starts on a button turns to the digits.
-        app.buttons["Вырезать"].swipeLeft()
+        let button = app.buttons["Курсор в конец"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        swipe(from: button, dx: -200, dy: 0)
         Thread.sleep(forTimeInterval: 1)
         saveScreenshot("panel-digits")
+        XCTAssertTrue(app.buttons["7"].isHittable)
         app.buttons["7"].tap()
         XCTAssertEqual(text, "Дом7Дом Дом")
     }
