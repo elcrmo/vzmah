@@ -28,18 +28,16 @@ final class KeyboardRootView: UIInputView {
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
     var traits = FieldTraits() { didSet { if traits != oldValue { applyOptions() } } }
 
-    private static let barHeight: CGFloat = 42
-
     private let engine: Engine
     private let options = Settings.shared
-    private let bar = SuggestionBar()
     private let keys = KeysView()
+    private let words = WordsView()
     private var panel: SettingsPanel?
     private var page = KeyboardPage.letters
     private var height: NSLayoutConstraint!
     /// The field reports our own edits back to us half way through; those are ignored.
     private var isEditing = false
-    /// Shown in the bar until the next key.
+    /// Shown in place of the words until the next key.
     private var message: String?
 
     init(target: TextTarget) {
@@ -61,7 +59,7 @@ final class KeyboardRootView: UIInputView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func buildViews() {
-        for view in [bar, keys] {
+        for view in [keys, words] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -69,17 +67,16 @@ final class KeyboardRootView: UIInputView {
         height.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             height,
-            bar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            bar.topAnchor.constraint(equalTo: topAnchor),
-            bar.heightAnchor.constraint(equalToConstant: Self.barHeight),
+            words.leadingAnchor.constraint(equalTo: leadingAnchor),
+            words.trailingAnchor.constraint(equalTo: trailingAnchor),
+            words.topAnchor.constraint(equalTo: topAnchor),
+            words.heightAnchor.constraint(equalToConstant: WordsView.height),
             keys.leadingAnchor.constraint(equalTo: leadingAnchor),
             keys.trailingAnchor.constraint(equalTo: trailingAnchor),
-            keys.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            keys.topAnchor.constraint(equalTo: topAnchor),
             keys.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         keys.delegate = self
-        bar.onPick = { [weak self] index in self?.edit { $0.choose(index) } }
     }
 
     private func loadDictionaries() {
@@ -117,16 +114,16 @@ final class KeyboardRootView: UIInputView {
 
     private func refresh() {
         keys.shift = engine.shift
-        bar.show(engine.bar, notice: message ?? engine.notice)
+        words.show(engine.bar, notice: message ?? engine.notice)
     }
 
     private func applyOptions() {
         engine.autocorrects = options.autocorrects && traits.autocorrects
         engine.capitalization = options.capitalizes ? traits.capitalization : .none
         engine.optionsChanged()
-        bar.apply(options.theme)
+        words.apply(options.theme)
         keys.theme = options.theme
-        backgroundColor = options.theme.bands[4]
+        backgroundColor = options.theme.bands[options.showsBottomRow ? 3 : 2]
         updateHeight()
         refresh()
     }
@@ -135,13 +132,16 @@ final class KeyboardRootView: UIInputView {
         keys.cancelTouches()
         keys.page = page
         keys.language = engine.language
-        keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe)
+        keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe,
+                                  showsBottomRow: options.showsBottomRow)
     }
 
     private func updateHeight() {
         let isLandscape = traitCollection.verticalSizeClass == .compact
         let row = isLandscape ? min(CGFloat(options.rowHeight), 38) : CGFloat(options.rowHeight)
-        height.constant = Self.barHeight + 4 * row
+        let keysHeight = KeysView.topInset + row * (options.showsBottomRow ? 4 : 3)
+        // Settings need room even when the keyboard itself is low.
+        height.constant = panel == nil ? keysHeight : max(keysHeight, isLandscape ? 160 : 260)
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -159,11 +159,20 @@ final class KeyboardRootView: UIInputView {
         keys.cancelTouches()
         let panel = SettingsPanel()
         panel.translatesAutoresizingMaskIntoConstraints = false
-        panel.onChange = { [weak self] in self?.applyOptions() }
+        panel.onChange = { [weak self] in
+            self?.applyOptions()
+            self?.rebuildLayout()
+        }
         panel.onForgetWords = { [weak self] in self?.engine.personal.values.forEach { $0.removeAll() } }
         panel.onClose = { [weak self] in
-            self?.panel?.removeFromSuperview()
-            self?.panel = nil
+            guard let self else { return }
+            self.panel?.removeFromSuperview()
+            self.panel = nil
+            self.page = .letters
+            self.rebuildLayout()
+            self.updateHeight()
+            if !self.options.showsBottomRow { self.message = "Символы: свайп вправо на shift" }
+            self.refresh()
         }
         addSubview(panel)
         NSLayoutConstraint.activate([
@@ -173,6 +182,7 @@ final class KeyboardRootView: UIInputView {
             panel.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         self.panel = panel
+        updateHeight()
     }
 }
 
@@ -188,6 +198,7 @@ extension KeyboardRootView: KeysViewDelegate {
         case .shift: edit { $0.toggleShift() }
         case .globe: onGlobe?()
         case .page(let page): show(page)
+        case .settings: showSettings()
         }
     }
 
@@ -237,5 +248,7 @@ extension KeyboardRootView: KeysViewDelegate {
         options.language = engine.language
         page = .letters
         rebuildLayout()
+        message = engine.language.title
+        refresh()
     }
 }

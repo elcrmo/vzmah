@@ -6,8 +6,14 @@ final class GestureTests: XCTestCase {
     private let rowHeight: CGFloat = 54
     private static let russian = ["йцукенгшщзх", "фывапролджэ", "ячсмитьбю"]
 
+    private var rows: CGFloat = 4
+
     override func setUp() {
         continueAfterFailure = true
+        if name.contains("WithoutBottomRow") {
+            rows = 3
+            app.launchArguments = ["-showsBottomRow", "NO"]
+        }
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
         // The keyboard slides in and loads its dictionaries.
@@ -20,7 +26,7 @@ final class GestureTests: XCTestCase {
     private func point(_ x: CGFloat, _ row: CGFloat) -> XCUICoordinate {
         let window = app.windows.firstMatch
         return window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 1))
-            .withOffset(CGVector(dx: 0, dy: (row + 0.5 - 4) * rowHeight))
+            .withOffset(CGVector(dx: 0, dy: (row + 0.5 - rows) * rowHeight))
     }
 
     private func type(_ word: String) {
@@ -42,8 +48,29 @@ final class GestureTests: XCTestCase {
     private var shift: XCUICoordinate { point(0.04, 2) }
     private var backspace: XCUICoordinate { point(0.96, 2) }
 
+    /// The simulator shares the Mac's /tmp; the cloud build picks the pictures up there.
+    private func saveScreenshot(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/refleksy-\(name).png"))
+    }
+
+    func testWithoutBottomRow() {
+        type("превет")
+        saveScreenshot("no-bottom-row")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Привет ")
+        swipe(from: backspace, dx: 0, dy: -70)
+        swipe(from: shift, dx: 90, dy: 0)
+        point(0.05, 0).tap()
+        XCTAssertEqual(text, "Привет \n1")
+        saveScreenshot("no-bottom-row-symbols")
+        point(0.77, 2).tap()
+        XCTAssertTrue(app.staticTexts["Строка с пробелом"].waitForExistence(timeout: 5))
+        saveScreenshot("settings")
+    }
+
     func testWordGestures() {
         type("превет")
+        saveScreenshot("words")
         swipe(from: middle, dx: 90, dy: 0)
         XCTAssertEqual(text, "Привет ")
         swipe(from: middle, dx: 90, dy: 0)

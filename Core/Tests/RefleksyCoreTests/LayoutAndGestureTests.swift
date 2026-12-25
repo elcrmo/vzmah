@@ -18,6 +18,18 @@ final class LayoutAndGestureTests: XCTestCase {
         }
     }
 
+    func testWithoutBottomRow() {
+        for page in [KeyboardPage.letters, .numbers, .symbols] {
+            let layout = Layout.make(language: .russian, page: page, showsGlobe: false, showsBottomRow: false)
+            XCTAssertEqual(layout.rows.count, 3)
+            for row in layout.rows {
+                for (a, b) in zip(row, row.dropFirst()) { XCTAssertEqual(a.x + a.width, b.x, accuracy: 0.001) }
+                if page != .letters { XCTAssertEqual(row.last!.x + row.last!.width, 1, accuracy: 0.001) }
+            }
+            XCTAssertEqual(layout.rows[2].contains { $0.kind == .settings }, page != .letters)
+        }
+    }
+
     func testHitTestingAndAlternates() {
         let layout = Layout.make(language: .russian, page: .letters, showsGlobe: false)
         XCTAssertEqual(layout.key(x: 0.01, y: 0.5).kind, .character("й"))

@@ -39,7 +39,7 @@ public enum Language: String, CaseIterable, Codable {
 
 public enum KeyKind: Equatable {
     case character(Character)
-    case shift, backspace, enter, space, globe
+    case shift, backspace, enter, space, globe, settings
     case page(KeyboardPage)
 }
 
@@ -77,16 +77,18 @@ public struct Layout {
         1 / Float(language.rows[0].count)
     }
 
-    public static func make(language: Language, page: KeyboardPage, showsGlobe: Bool) -> Layout {
+    /// Without the bottom row the symbol pages carry a settings key instead.
+    public static func make(language: Language, page: KeyboardPage, showsGlobe: Bool,
+                            showsBottomRow: Bool = true) -> Layout {
         var rows: [[Key]]
         switch page {
         case .letters: rows = letterRows(language)
         case .numbers:
-            rows = characterRows(["1234567890", "-/:;()₽&@\"", ".,?!'"], left: .page(.symbols))
+            rows = characterRows(["1234567890", "-/:;()₽&@\"", ".,?!'"], left: .page(.symbols), showsSettings: !showsBottomRow)
         case .symbols:
-            rows = characterRows(["[]{}#%^*+=", "_\\|~<>€$£•", ".,?!'"], left: .page(.numbers))
+            rows = characterRows(["[]{}#%^*+=", "_\\|~<>€$£•", ".,?!'"], left: .page(.numbers), showsSettings: !showsBottomRow)
         }
-        rows.append(bottomRow(page: page, showsGlobe: showsGlobe))
+        if showsBottomRow { rows.append(bottomRow(page: page, showsGlobe: showsGlobe)) }
         return Layout(rows: rows)
     }
 
@@ -115,15 +117,19 @@ public struct Layout {
         return row == 0 && column < digits.count ? digits[column] : nil
     }
 
-    private static func characterRows(_ rows: [String], left: KeyKind) -> [[Key]] {
+    private static func characterRows(_ rows: [String], left: KeyKind, showsSettings: Bool) -> [[Key]] {
         rows.enumerated().map { index, characters in
             let side: Float = index == 2 ? 0.15 : 0
-            let width = (1 - 2 * side) / Float(characters.count)
+            let settings: Float = index == 2 && showsSettings ? 0.15 : 0
+            let width = (1 - 2 * side - settings) / Float(characters.count)
             var row = characters.enumerated().map { column, c in
                 Key(kind: .character(c), alternate: nil, x: side + Float(column) * width, width: width)
             }
             if index == 2 {
                 row.insert(Key(kind: left, alternate: nil, x: 0, width: side), at: 0)
+                if showsSettings {
+                    row.append(Key(kind: .settings, alternate: nil, x: 1 - side - settings, width: settings))
+                }
                 row.append(Key(kind: .backspace, alternate: nil, x: 1 - side, width: side))
             }
             return row

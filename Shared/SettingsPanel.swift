@@ -63,6 +63,7 @@ final class SettingsPanel: UIView {
         }, for: .valueChanged)
         stack.addArrangedSubview(themes)
 
+        addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
         addSwitch("Свайп вверх листает вперёд", options.invertsSwipes) { $0.invertsSwipes = $1 }

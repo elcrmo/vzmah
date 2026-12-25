@@ -20,9 +20,6 @@ xcrun simctl spawn "$device" defaults write -g AppleKeyboardsExpanded -int 1
 xcrun simctl launch "$device" $bundle --system-keyboard
 sleep 25
 xcrun simctl io "$device" screenshot system.png
-pid=$(pgrep -x RefleksyKeyboard | tail -n 1)
-echo "keyboard process: ${pid:-none}"
-[ -n "$pid" ] && sample "$pid" 1 -file sample.txt > /dev/null 2>&1
 xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
   test-without-building > test.log 2>&1

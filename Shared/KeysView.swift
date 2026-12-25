@@ -58,7 +58,10 @@ final class KeysView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    private var rowHeight: CGFloat { bounds.height / CGFloat(layout.rows.count) }
+    /// Room above the letters for the word choice, in the colour of the top row.
+    static let topInset: CGFloat = 12
+
+    private var rowHeight: CGFloat { (bounds.height - Self.topInset) / CGFloat(layout.rows.count) }
 
     // MARK: Touches
 
@@ -69,7 +72,7 @@ final class KeysView: UIView {
         }
         for touch in touches {
             let point = touch.location(in: self)
-            let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float(point.y / max(rowHeight, 1)))
+            let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - Self.topInset) / max(rowHeight, 1)))
             let track = Track(key: key, start: point)
             tracks[touch] = track
             startHold(track)
@@ -171,7 +174,7 @@ final class KeysView: UIView {
     private func keyPoint(_ point: CGPoint) -> KeyPoint? {
         guard page == .letters, bounds.width > 0, rowHeight > 0 else { return nil }
         return KeyPoint(x: Float(point.x / bounds.width) / Layout.letterWidth(language),
-                        y: Float(point.y / rowHeight))
+                        y: Float((point.y - Self.topInset) / rowHeight))
     }
 
     private func startHold(_ track: Track) {
@@ -195,7 +198,7 @@ final class KeysView: UIView {
                 track.showsAlternate = track.key.alternate != nil
                 self?.setNeedsDisplay()
             }
-        case .backspace, .enter, .globe: break
+        case .backspace, .enter, .globe, .settings: break
         }
     }
 
@@ -212,9 +215,9 @@ final class KeysView: UIView {
 
     override func draw(_ rect: CGRect) {
         for (index, row) in layout.rows.enumerated() {
-            let band = CGRect(x: 0, y: CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
-            theme.bands[index + 1].setFill()
-            UIRectFill(band)
+            let band = CGRect(x: 0, y: Self.topInset + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
+            theme.bands[index].setFill()
+            UIRectFill(index == 0 ? CGRect(x: 0, y: 0, width: band.width, height: band.maxY) : band)
             for key in row {
                 let frame = CGRect(x: CGFloat(key.x) * bounds.width, y: band.minY,
                                    width: CGFloat(key.width) * bounds.width, height: rowHeight)
@@ -234,15 +237,12 @@ final class KeysView: UIView {
             let shown = track?.showsAlternate == true ? key.alternate ?? c : c
             let isUpper = shift != .off && page == .letters
             draw(text: isUpper ? String(shown).uppercased() : String(shown), size: 23, in: frame)
-            if track == nil, let alternate = key.alternate {
-                let corner = CGRect(x: frame.maxX - 13, y: frame.minY + 2, width: 11, height: 13)
-                draw(text: String(alternate), size: 9, alpha: 0.55, in: corner)
-            }
         case .shift:
             draw(symbol: shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", in: frame)
         case .backspace: draw(symbol: "delete.left", in: frame)
         case .enter: draw(symbol: "return", in: frame)
         case .globe: draw(symbol: "globe", in: frame)
+        case .settings: draw(symbol: "gearshape", in: frame)
         case .page(let page):
             let title = page == .letters ? (language == .russian ? "АБВ" : "ABC") : page == .numbers ? "123" : "#+="
             draw(text: title, size: 15, in: frame)
