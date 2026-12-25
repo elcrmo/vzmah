@@ -209,7 +209,6 @@ final class AppearancePanel: ListPanel {
         }
         fonts.show(chips)
         fontNote.text = isOwn ? "У своего шрифта толщина такая, как в файле."
-            : options.font == "Avenir" || options.font == "Futura" ? "В этом шрифте есть только английские буквы, русские будут системными."
             : "Свой шрифт: в приложении Refleksy выбери файл TTF или OTF, вернись сюда и нажми «+ Из буфера»."
     }
 

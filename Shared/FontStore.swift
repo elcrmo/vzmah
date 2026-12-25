@@ -17,8 +17,8 @@ enum FontStore {
 
     /// Free variable fonts in the Fonts folder, by file name. Mulish is the closest to Gilroy.
     static let bundled = ["Mulish"]
-    /// Fonts that iOS already has. Futura and Avenir have no Russian letters: iOS takes those from its own font.
-    static let builtIn = ["Helvetica Neue", "Menlo", "Avenir", "Futura"]
+    /// Fonts that iOS already has. Only those with Russian letters.
+    static let builtIn = ["Helvetica Neue", "Menlo"]
     private static var bundledFonts: [String: CTFontDescriptor] = [:]
 
     private static func bundledFont(_ id: String, size: CGFloat, weight: UIFont.Weight) -> UIFont? {
@@ -46,7 +46,6 @@ enum FontStore {
         if id == rounded {
             return base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
         }
-        if id == "Futura" { return UIFont(name: "Futura-MediumItalic", size: size) ?? base }
         if builtIn.contains(id) {
             let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: weight]
             return UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: id, .traits: traits]), size: size)
