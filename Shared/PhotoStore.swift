@@ -59,8 +59,8 @@ enum PhotoStore {
 final class BackgroundView: UIImageView {
     private var shown: Look.Photo?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init() {
+        super.init(frame: .zero)
         contentMode = .scaleAspectFill
         clipsToBounds = true
     }
