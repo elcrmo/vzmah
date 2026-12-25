@@ -72,6 +72,7 @@ final class KeyboardRootView: UIInputView {
         }
         self.target = target
         engine = Engine(target: target, language: Settings.shared.language, personal: personal)
+        engine.preparesCorrections = true
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: 260), inputViewStyle: .keyboard)
         allowsSelfSizing = true
         translatesAutoresizingMaskIntoConstraints = false
@@ -417,8 +418,8 @@ extension KeyboardRootView: KeysViewDelegate {
         case .backspace: edit { $0.backspace() }
         case .enter: edit { $0.enter() }
         case .space:
-            edit { $0.space() }
             keys.flashMiddleRow()
+            edit { $0.space() }
             if page != .letters { show(.letters) }
         case .shift: edit { $0.toggleShift() }
         case .globe: onGlobe?()
@@ -449,18 +450,18 @@ extension KeyboardRootView: KeysViewDelegate {
         }
         switch swipe {
         case .right:
-            edit { $0.space() }
             keys.flashMiddleRow()
+            edit { $0.space() }
             if page != .letters { show(.letters) }
         case .left:
-            edit { $0.deleteWord() }
             keys.flashMiddleRow(.left)
+            edit { $0.deleteWord() }
         case .down:
-            edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
             keys.flashMiddleRow(.down)
+            edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
         case .up:
-            edit { options.invertsSwipes ? $0.nextOption() : $0.previousOption() }
             keys.flashMiddleRow(.up)
+            edit { options.invertsSwipes ? $0.nextOption() : $0.previousOption() }
         }
     }
 

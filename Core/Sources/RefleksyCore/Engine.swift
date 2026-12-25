@@ -67,6 +67,11 @@ public final class Engine {
     /// Set for a moment when a swipe up teaches or forgets a word.
     public private(set) var notice: String?
 
+    /// Works out corrections on another thread while a word is typed, so that the space is instant.
+    public var preparesCorrections = false
+    private var prepared: (taps: [Tap], language: Language, result: Corrector.Result)?
+    private var preparation: DispatchWorkItem?
+
     private let target: TextTarget
     private var correctors: [Language: Corrector] = [:]
     public let personal: [Language: PersonalWords]
@@ -119,6 +124,26 @@ public final class Engine {
         taps.append(Tap(shown, at: point))
         state = .composing(taps)
         finish()
+        if preparesCorrections { prepareCorrection(of: taps) }
+    }
+
+    private func prepareCorrection(of taps: [Tap]) {
+        preparation?.cancel()
+        guard autocorrects, let corrector = correctors[language] else { return }
+        let words = personal[language]?.words ?? [:], language = language
+        let work = DispatchWorkItem { [weak self] in
+            let result = corrector.correct(taps, personal: words)
+            DispatchQueue.main.async { self?.prepared = (taps, language, result) }
+        }
+        preparation = work
+        Self.queue.async(execute: work)
+    }
+
+    private static let queue = DispatchQueue(label: "corrections", qos: .userInitiated)
+
+    private func correction(of taps: [Tap], by corrector: Corrector) -> Corrector.Result {
+        if let prepared, prepared.taps == taps, prepared.language == language { return prepared.result }
+        return corrector.correct(taps, personal: personal[language]?.words ?? [:])
     }
 
     private func typeSymbol(_ character: Character) {
@@ -323,6 +348,8 @@ public final class Engine {
         if options[chosen] != typed { replace(typed, with: options[chosen] + trailing) }
         else if !trailing.isEmpty { target.insert(trailing) }
         personal[language]?.noteUse(options[chosen])
+        preparation?.cancel()
+        prepared = nil
         let commit = Committed(typed: taps, options: options, selected: chosen, trailing: trailing, place: place)
         state = .committed(commit)
         history = history.suffix(30) + [commit]
@@ -364,7 +391,7 @@ public final class Engine {
     private func options(for taps: [Tap]) -> ([String], Int) {
         let typed = String(taps.map(\.character))
         guard autocorrects, let corrector = correctors[language] else { return ([typed], 0) }
-        let result = corrector.correct(taps, personal: personal[language]?.words ?? [:])
+        let result = correction(of: taps, by: corrector)
         var options = [typed]
         for candidate in result.candidates {
             let word = matchCase(of: typed, candidate.word)
@@ -473,6 +500,7 @@ public final class Engine {
 
     private func toggleLearned(_ word: String) {
         guard let words = personal[language] else { return }
+        prepared = nil
         if words.contains(word) {
             words.forget(word)
             notice = "Забыто \(word.lowercased())"

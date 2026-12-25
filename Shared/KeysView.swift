@@ -194,7 +194,11 @@ final class KeysView: UIView {
             guard let track = tracks[touch], !track.isSpent else { continue }
             let before = track.swipe
             track.current = touch.location(in: self)
-            if pair != nil { continue }
+            if pair != nil {
+                // Two fingers only go up or down together, so this is one finger's swipe.
+                if track.swipe == .left || track.swipe == .right { settlePair() }
+                continue
+            }
             if track.isHeld {
                 moveCursor(track)
                 continue
@@ -219,8 +223,11 @@ final class KeysView: UIView {
         if track.swipe == .left, track.key.kind != .space, track.key.kind != .backspace {
             track.isSpent = true
             deleteWords(track)
+        } else if let swipe = track.swipe, !canRepeat(track) {
+            // No need to wait for the finger to leave.
+            finish(track, as: swipe)
         }
-        if track.swipe == .up, case .character(let c) = track.key.kind {
+        if !track.isSpent, track.swipe == .up, case .character(let c) = track.key.kind {
             // Keep holding after a swipe up to repeat the character.
             repeatAction(track, after: 0.45, every: 0.09) { [weak self] in
                 guard let self else { return }
@@ -228,6 +235,18 @@ final class KeysView: UIView {
             }
         }
         setNeedsDisplay()
+    }
+
+    /// A swipe up may become a held one, so it counts once the finger is gone.
+    private func canRepeat(_ track: Track) -> Bool {
+        if track.swipe == .up, case .character = track.key.kind { return true }
+        return false
+    }
+
+    private func finish(_ track: Track, as swipe: Swipe) {
+        track.isSpent = true
+        if track.hasTurnedPage, swipe == .right { return }
+        delegate?.keysView(self, swiped: swipe, from: track.key)
     }
 
     /// A swipe left deletes at once; while the finger stays, more words follow, ever faster.
@@ -333,7 +352,7 @@ final class KeysView: UIView {
         if track.showsAlternate, let alternate = track.key.alternate {
             delegate?.keysView(self, picked: alternate)
         } else if let swipe = track.swipe {
-            delegate?.keysView(self, swiped: swipe, from: track.key)
+            finish(track, as: swipe)
         } else if track.key.kind == .shift, Date().timeIntervalSince(lastShiftTap) < 0.35 {
             lastShiftTap = .distantPast
             delegate?.keysViewLockedShift(self)
@@ -462,14 +481,16 @@ final class KeysView: UIView {
         let wave = CABasicAnimation(keyPath: "locations")
         wave.fromValue = [-0.6, -0.5, 0]
         wave.toValue = [0, 1, 1.5]
-        wave.duration = 0.26
+        wave.duration = 0.18
         wave.timingFunction = CAMediaTimingFunction(name: .easeOut)
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
-        fade.keyTimes = [0, 0.6, 1]
-        fade.duration = 0.44
+        fade.keyTimes = [0, 0.5, 1]
+        fade.duration = 0.34
         flash.add(wave, forKey: "wave")
         flash.add(fade, forKey: "fade")
+        // On screen now, before the text changes: that takes a moment.
+        CATransaction.flush()
     }
 
     override func draw(_ rect: CGRect) {

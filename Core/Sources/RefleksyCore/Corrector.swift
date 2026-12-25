@@ -66,7 +66,8 @@ public final class Corrector {
         let n = taps.count
         var search = Search(corrector: self, table: table, typed: typedCodes)
 
-        for length in max(1, n - 2) ... min(Lexicon.maxLength, n + 2) {
+        // The likeliest lengths first: good matches found early rule out most other words.
+        for length in [n, n + 1, n - 1, n + 2, n - 2] where (1 ... Lexicon.maxLength).contains(length) {
             let group = lexicon.groups[length]
             group.codes.withUnsafeBufferPointer { codes in
                 for i in 0 ..< group.offered {
