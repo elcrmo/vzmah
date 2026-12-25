@@ -95,6 +95,15 @@ final class CorrectorTests: XCTestCase {
         }
     }
 
+    func testNewerWordsAreKnown() {
+        let corrector = Corrector(lexicon: Fixtures.lexicons[.russian]!)
+        for word in ["репозиторий", "репозиториев", "нейросетями", "скриншоты", "деплой", "мессенджере"] {
+            XCTAssertTrue(corrector.lexicon.contains(word), word)
+            XCTAssertNil(corrector.correct(word.map { Tap($0) }).replacement, word)
+        }
+        XCTAssertEqual(corrector.correct("репозитоий".map { Tap($0) }).replacement, "репозиторий")
+    }
+
     func testPersonalWordWins() {
         let corrector = Corrector(lexicon: Fixtures.lexicons[.russian]!)
         XCTAssertEqual(corrector.correct("флекси".map { Tap($0) }, personal: ["флекси": 3]).replacement, nil)

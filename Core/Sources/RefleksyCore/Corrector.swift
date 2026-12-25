@@ -69,7 +69,7 @@ public final class Corrector {
         for length in max(1, n - 2) ... min(Lexicon.maxLength, n + 2) {
             let group = lexicon.groups[length]
             group.codes.withUnsafeBufferPointer { codes in
-                for i in 0 ..< group.logProbability.count {
+                for i in 0 ..< group.offered {
                     let prior = -group.logProbability[i] * frequencyWeight
                     let bound = best.count < limit ? Float.infinity : best[best.count - 1].score
                     // Sorted by frequency, so nothing further down can win either.
@@ -114,7 +114,9 @@ public final class Corrector {
             return known < -12.5 && own - first.score > 5 ? first.word : nil
         }
         if typed.count == 1 { return nil }
-        return first.score < literal + unknownWordPenalty ? first.word : nil
+        // A near match to a long word is hardly a coincidence, however rare the word is.
+        let trust = Float(min(max(typed.count - 7, 0), 4))
+        return first.score < literal + unknownWordPenalty + trust ? first.word : nil
     }
 
     /// Cost of reading tap i as letter c, at [i * alphabet + c].

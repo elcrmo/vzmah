@@ -13,9 +13,13 @@ public final class Lexicon {
         var codes: [UInt8] = []
         /// Natural log of the word's share of all text.
         var logProbability: [Float] = []
+        /// How many words from the start are common enough to be offered. The rest only
+        /// count as spelled right, which keeps a big dictionary quick to search.
+        var offered = 0
     }
 
     static let maxLength = 24
+    private static let offeredFrom = Float(log(1.4e-7))
 
     /// `data` holds UTF-8 lines "word count".
     public init(language: Language, data: Data) {
@@ -67,6 +71,7 @@ public final class Lexicon {
         let logTotal = Float(log(max(total, 1)))
         for g in groups.indices {
             for i in groups[g].logProbability.indices { groups[g].logProbability[i] -= logTotal }
+            groups[g].offered = groups[g].logProbability.firstIndex { $0 < Self.offeredFrom } ?? groups[g].logProbability.count
         }
     }
 
