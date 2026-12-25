@@ -62,13 +62,15 @@ final class KeysView: UIView {
         var isHeld = false
         /// Where the last cursor step was counted from.
         var cursorOrigin: CGPoint?
-        init(key: Key, start: CGPoint) {
+        private let swipeLength: Float
+        init(key: Key, start: CGPoint, swipeLength: Float) {
             self.key = key
+            self.swipeLength = swipeLength
             self.start = start
             current = start
         }
         var travel: (dx: Float, dy: Float) { (Float(current.x - start.x), Float(current.y - start.y)) }
-        var swipe: Swipe? { GestureClassifier.swipe(dx: travel.dx, dy: travel.dy) }
+        var swipe: Swipe? { GestureClassifier.swipe(dx: travel.dx, dy: travel.dy, threshold: swipeLength) }
     }
 
     /// A letter off its place: up while the finger is down, then on its way back.
@@ -143,6 +145,9 @@ final class KeysView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// How far a finger has to go before it is a swipe.
+    var swipeLength = GestureClassifier.usualLength
+
     /// Room above the letters for the word choice, in the colour of the top row.
     var topInset: CGFloat = 5 { didSet {
             guard topInset != oldValue else { return }
@@ -170,7 +175,7 @@ final class KeysView: UIView {
         for touch in touches {
             let point = touch.location(in: self)
             let key = self.key(at: point)
-            let track = Track(key: key, start: point)
+            let track = Track(key: key, start: point, swipeLength: swipeLength)
             tracks[touch] = track
             jump(key)
             added.append(track)
@@ -212,7 +217,7 @@ final class KeysView: UIView {
             }
         }
         if let (first, second) = pair,
-           let swipe = GestureClassifier.pairSwipe(first.travel, second.travel) {
+           let swipe = GestureClassifier.pairSwipe(first.travel, second.travel, threshold: swipeLength) {
             pair = nil
             first.isSpent = true
             second.isSpent = true
@@ -387,6 +392,8 @@ final class KeysView: UIView {
             }
         case .character, .space:
             track.timer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
+                // A finger already on its way is a slow swipe, not a rest.
+                guard hypot(track.travel.dx, track.travel.dy) < 12 else { return }
                 track.isHeld = true
                 track.showsAlternate = track.key.alternate != nil
                 guard let self else { return }

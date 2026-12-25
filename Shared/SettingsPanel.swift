@@ -34,6 +34,7 @@ final class SettingsPanel: ListPanel {
         addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
+        addSlider("Длина свайпа", Settings.swipeLengths, options.swipeLength) { $0.swipeLength = $1 }
         addSwitch("Свайп вверх листает вперёд", options.invertsSwipes) { $0.invertsSwipes = $1 }
 
         let caption = UILabel()

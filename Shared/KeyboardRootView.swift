@@ -204,6 +204,7 @@ final class KeyboardRootView: UIInputView {
         let look = Look(options)
         words.apply(look)
         keys.look = look
+        keys.swipeLength = options.swipeLength
         background.apply(look)
         quickPanel.show(options.quickButtons, look: look, height: CGFloat(options.panelHeight))
         updateHeight()

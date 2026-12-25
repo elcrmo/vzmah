@@ -12,13 +12,14 @@ final class Settings {
     static let wordSizes: ClosedRange<Float> = 9 ... 18
     static let weightRange: ClosedRange<Float> = 0 ... 6
     static let panelHeights: ClosedRange<Float> = 24 ... 48
+    static let swipeLengths: ClosedRange<Float> = 16 ... 70
     static let percent: ClosedRange<Float> = 0 ... 100
 
     private init() {
         Backup.restoreIfNeeded(into: store)
         store.register(defaults: [
             "rowHeight": 54, "letterSize": 23, "wordSize": 11, "letterWeight": 3, "wordWeight": 3, "autocorrects": true,
-            "panelHeight": 30, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
+            "panelHeight": 30, "swipeLength": GestureClassifier.usualLength, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
             "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
     }
@@ -124,6 +125,11 @@ final class Settings {
     var invertsSwipes: Bool {
         get { store.bool(forKey: "invertsSwipes") }
         set { store.set(newValue, forKey: "invertsSwipes") }
+    }
+    /// How far a finger has to go before it is a swipe, in points.
+    var swipeLength: Float {
+        get { clamp("swipeLength", Self.swipeLengths) }
+        set { store.set(newValue, forKey: "swipeLength") }
     }
     var showsBottomRow: Bool {
         get { store.bool(forKey: "showsBottomRow") }
