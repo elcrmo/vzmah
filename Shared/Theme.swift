@@ -16,7 +16,7 @@ enum ColorRole: String, CaseIterable {
         case .row3: return "Нижняя полоса"
         case .bottomRow: return "Строка с пробелом"
         case .spaceKey: return "Клавиша пробела"
-        case .flash: return "Вспышка при пробеле"
+        case .flash: return "Вспышка при свайпе"
         }
     }
 }

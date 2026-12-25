@@ -77,8 +77,9 @@ final class WordsView: UIView {
         self.bar = bar
         if isSameList {
             // The words slide past the middle, and quick swipes carry on from where they are.
-            UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0,
-                           options: [.beginFromCurrentState, .allowUserInteraction], animations: place)
+            UIView.performWithoutAnimation(tint)
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut],
+                           animations: move)
         } else {
             UIView.transition(with: self, duration: 0.12, options: [.transitionCrossDissolve, .allowUserInteraction]) {
                 UIView.performWithoutAnimation { self.fill(message) }
@@ -101,12 +102,20 @@ final class WordsView: UIView {
     }
 
     private func place() {
+        tint()
+        move()
+    }
+
+    private func tint() {
+        for (index, word) in words.enumerated() { word.setOffset(index - bar.selected) }
+    }
+
+    private func move() {
         let width = bounds.width / 3
         for (index, word) in words.enumerated() {
             let offset = index - bar.selected
             word.bounds = CGRect(x: 0, y: 0, width: max(width - 8, 0), height: bounds.height)
             word.center = CGPoint(x: bounds.midX + CGFloat(offset) * width, y: bounds.midY)
-            word.setOffset(offset)
         }
     }
 

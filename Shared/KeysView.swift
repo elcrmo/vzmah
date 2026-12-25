@@ -95,8 +95,6 @@ final class KeysView: UIView {
         contentMode = .redraw
         isOpaque = false
         backgroundColor = .clear
-        flash.startPoint = CGPoint(x: 0, y: 0.5)
-        flash.endPoint = CGPoint(x: 1, y: 0.5)
         flash.opacity = 0
         layer.addSublayer(flash)
         languageLabel.textAlignment = .center
@@ -408,12 +406,18 @@ final class KeysView: UIView {
 
     // MARK: Drawing
 
-    /// Light runs over the middle row from left to right and fades.
-    func flashMiddleRow() {
+    /// Light runs over the middle row the way the finger went, and fades.
+    func flashMiddleRow(_ direction: Swipe = .right) {
         let color = theme[.flash].cgColor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         flash.frame = CGRect(x: 0, y: topInset + rowHeight, width: bounds.width, height: rowHeight)
+        switch direction {
+        case .right: (flash.startPoint, flash.endPoint) = (CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5))
+        case .left: (flash.startPoint, flash.endPoint) = (CGPoint(x: 1, y: 0.5), CGPoint(x: 0, y: 0.5))
+        case .down: (flash.startPoint, flash.endPoint) = (CGPoint(x: 0.5, y: 0), CGPoint(x: 0.5, y: 1))
+        case .up: (flash.startPoint, flash.endPoint) = (CGPoint(x: 0.5, y: 1), CGPoint(x: 0.5, y: 0))
+        }
         flash.colors = [color, color, theme[.flash].withAlphaComponent(0).cgColor]
         flash.locations = [0, 1, 1]
         CATransaction.commit()

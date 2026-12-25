@@ -439,8 +439,12 @@ extension KeyboardRootView: KeysViewDelegate {
             keys.flashMiddleRow()
             if page != .letters { show(.letters) }
         case .left: edit { $0.deleteWord() }
-        case .down: edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
-        case .up: edit { options.invertsSwipes ? $0.nextOption() : $0.previousOption() }
+        case .down:
+            edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
+            keys.flashMiddleRow(.down)
+        case .up:
+            edit { options.invertsSwipes ? $0.nextOption() : $0.previousOption() }
+            keys.flashMiddleRow(.up)
         }
     }
 
