@@ -209,5 +209,8 @@ final class GestureTests: XCTestCase {
         type("дом")
         swipe(from: middle, dx: 90, dy: 0)
         XCTAssertEqual(text, "Дом ")
+        // The letter stays up while the finger is down.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { self.saveScreenshot("jump") }
+        point(4.5 / 11, 1).press(forDuration: 3)
     }
 }

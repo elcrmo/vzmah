@@ -43,21 +43,32 @@ jobs:
           scripts/ensure_release.sh "$TAG"
           gh release upload "$TAG" Refleksy.ipa
 
-  # Slow (over 30 minutes), so only on request: put [simulator] in the commit message,
-  # or [simulator testName] for one test.
+  # Slow, so only on request: put [simulator] in the commit message. The tests are spread
+  # over several machines (the free plan runs five Macs at once).
   simulator:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[simulator')
     runs-on: macos-15-intel
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tests:
+          - testWordGestures testHolds
+          - testShiftAndBackspaceGestures testHoldingShiftTogglesAutocorrection
+          - testQuickPanel testWithoutBottomRow
+          - testEmojiAndShortcuts testGlassAndPhoto testAppearance
     steps:
       - uses: actions/checkout@v4
       - run: scripts/generate_project.sh
       - run: scripts/ensure_release.sh "$TAG"
       - run: scripts/simulator_check.sh
         env:
-          MESSAGE: ${{ github.event.head_commit.message }}
+          TESTS: ${{ matrix.tests }}
+          CHECKS_SYSTEM: ${{ strategy.job-index == 0 }}
       - name: Publish the results
         if: always()
         run: |
           cp /tmp/refleksy-*.png . || true
-          for file in *.png test.log; do if [ -f "$file" ]; then gh release upload "$TAG" "$file"; fi; done
+          for file in *.png test.log; do
+            if [ -f "$file" ]; then mv "$file" "${{ strategy.job-index }}-$file"; gh release upload "$TAG" "${{ strategy.job-index }}-$file"; fi
+          done
