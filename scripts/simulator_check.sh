@@ -43,10 +43,19 @@ if [ "${CHECKS_SYSTEM:-}" = true ]; then
 fi
 only=()
 for test in $TESTS; do only+=("-only-testing:RefleksyUITests/GestureTests/$test"); done
-# A second try, because the first touches after a cold start can still get lost.
-xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
-  -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
-  "${only[@]}" -retry-tests-on-failure -test-iterations 2 test-without-building > test.log 2>&1
+run_tests() {
+  # A second try, because the first touches after a cold start can still get lost.
+  xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
+    -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
+    "${only[@]}" -retry-tests-on-failure -test-iterations 2 test-without-building > test.log 2>&1
+}
+run_tests
 result=$?
+# On a slow machine iOS may kill the test app before the first test. By then the simulator is warm.
+if [ $result -ne 0 ] && ! grep -q "Test Case .*started" test.log; then
+  echo "no test has started, trying again"
+  run_tests
+  result=$?
+fi
 grep -E "error:|Test Case .*(passed|failed)|Executed" test.log | cut -c1-400
 exit $result
