@@ -24,6 +24,11 @@ public final class Engine {
     public struct Bar: Equatable {
         public var items: [String] = []
         public var selected = 0
+
+        public init(items: [String] = [], selected: Int = 0) {
+            self.items = items
+            self.selected = selected
+        }
     }
 
     // What the last space or suggestion left behind, so that swipes can revise it.
