@@ -5,14 +5,20 @@ import RefleksyCore
 struct FieldTraits: Equatable {
     var autocorrects = true
     var capitalization = AutoCapitalization.sentences
+    var kind = FieldKind.text
 
     init() {}
 
-    init(keyboardType: UIKeyboardType, autocorrection: UITextAutocorrectionType,
+    init(keyboardType: UIKeyboardType, content: UITextContentType?, autocorrection: UITextAutocorrectionType,
          capitalization: UITextAutocapitalizationType) {
         let isAddress = [.URL, .emailAddress, .webSearch, .twitter].contains(keyboardType)
         autocorrects = autocorrection != .no && !(isAddress && keyboardType != .webSearch && keyboardType != .twitter)
+        // Many sign-in fields say what they hold only through the content type.
+        if keyboardType == .emailAddress || content == .emailAddress { kind = .email }
+        if keyboardType == .URL || content == .URL { kind = .url }
+        if kind != .text { autocorrects = false }
         switch capitalization {
+        case _ where kind != .text: self.capitalization = .none
         case .none: self.capitalization = .none
         case .words: self.capitalization = .words
         case .allCharacters: self.capitalization = .all
@@ -28,7 +34,13 @@ final class KeyboardRootView: UIInputView {
     /// Whether the clipboard may be used. The app itself always may.
     var hasFullAccess: () -> Bool = { true }
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
-    var traits = FieldTraits() { didSet { if traits != oldValue { applyOptions() } } }
+    var traits = FieldTraits() {
+        didSet {
+            guard traits != oldValue else { return }
+            if traits.kind != oldValue.kind { adaptToField() }
+            applyOptions()
+        }
+    }
 
     private let engine: Engine
     private let target: TextTarget
@@ -36,7 +48,7 @@ final class KeyboardRootView: UIInputView {
     private let keys = KeysView()
     private let words = WordsView()
     private let quickPanel = QuickPanel()
-    /// Settings or the button maker, over everything else.
+    /// Settings, emoji and other screens over the keys.
     private var overlay: UIView?
     private var page = KeyboardPage.letters
     private var height: NSLayoutConstraint!
@@ -47,6 +59,8 @@ final class KeyboardRootView: UIInputView {
     private var editCount = 0
     /// Shown in place of the words until the next key.
     private var message: String?
+    /// Text waiting for the key that becomes its shortcut.
+    private var newShortcut: String?
 
     init(target: TextTarget) {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -138,7 +152,18 @@ final class KeyboardRootView: UIInputView {
 
     private func refresh() {
         keys.shift = engine.shift
-        words.show(engine.bar, notice: message ?? engine.notice)
+        words.show(engine.bar, notice: newShortcut == nil ? message ?? engine.notice : "Нажми клавишу для ярлыка")
+    }
+
+    /// Address fields always have the bottom row: it holds "@" or "/".
+    private var showsBottomRow: Bool { options.showsBottomRow || traits.kind != .text }
+
+    /// Addresses are typed in English; afterwards the usual language returns.
+    private func adaptToField() {
+        let language = traits.kind == .text ? options.language : .english
+        if engine.language != language { engine.use(language) }
+        page = .letters
+        rebuildLayout()
     }
 
     private func applyOptions() {
@@ -148,7 +173,7 @@ final class KeyboardRootView: UIInputView {
         words.apply(options.theme)
         keys.theme = options.theme
         quickPanel.show(options.quickButtons, theme: options.theme)
-        backgroundColor = options.theme.bands[options.showsBottomRow ? 3 : 2]
+        backgroundColor = options.theme.bands[showsBottomRow ? 3 : 2]
         updateHeight()
         refresh()
     }
@@ -158,16 +183,17 @@ final class KeyboardRootView: UIInputView {
         keys.page = page
         keys.language = engine.language
         keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe,
-                                  showsBottomRow: options.showsBottomRow)
+                                  showsBottomRow: showsBottomRow, field: traits.kind)
     }
 
     private func updateHeight() {
         let isLandscape = traitCollection.verticalSizeClass == .compact
         let row = isLandscape ? min(CGFloat(options.rowHeight), 38) : CGFloat(options.rowHeight)
         quickHeight.constant = options.showsQuickPanel ? QuickPanel.height : 0
-        let fullHeight = quickHeight.constant + KeysView.topInset + row * (options.showsBottomRow ? 4 : 3)
-        // Settings need room even when the keyboard itself is low.
-        height.constant = overlay == nil ? fullHeight : max(fullHeight, isLandscape ? 160 : 260)
+        let fullHeight = quickHeight.constant + KeysView.topInset + row * (showsBottomRow ? 4 : 3)
+        // Lists need room even when the keyboard itself is low.
+        let isRoomy = overlay == nil || overlay is EmojiPanel
+        height.constant = isRoomy ? fullHeight : max(fullHeight, isLandscape ? 160 : 260)
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -221,6 +247,47 @@ final class KeyboardRootView: UIInputView {
         present(settings)
     }
 
+    private func showEmoji() {
+        let emoji = EmojiPanel(theme: options.theme, lettersTitle: engine.language == .russian ? "АБВ" : "ABC")
+        emoji.onPick = { [weak self] text in
+            self?.options.noteEmoji(text)
+            self?.edit { $0.insert(text) }
+        }
+        emoji.onBackspace = { [weak self] in self?.edit { $0.backspace() } }
+        emoji.onClose = { [weak self] in self?.dismissOverlay() }
+        present(emoji)
+    }
+
+    // MARK: Shortcuts
+
+    private func showShortcuts() {
+        let draft = QuickButton.draftText(in: target)
+        let list = ShortcutsPanel(draft: draft)
+        list.onAdd = { [weak self] in
+            self?.newShortcut = draft
+            self?.dismissOverlay()
+        }
+        list.onInsert = { [weak self] text in
+            self?.dismissOverlay()
+            self?.edit { $0.insert(text) }
+        }
+        list.onClose = { [weak self] in self?.dismissOverlay() }
+        present(list)
+    }
+
+    /// True if the key was wanted for a new shortcut, so it types nothing.
+    private func takeForShortcut(_ character: Character?) -> Bool {
+        guard let text = newShortcut else { return false }
+        newShortcut = nil
+        if let character {
+            options.shortcuts[String(character)] = text
+            say("Ярлык: свайп вниз на «\(character)»")
+        } else {
+            say("Ярлык не добавлен")
+        }
+        return true
+    }
+
     // MARK: Panel above the keys
 
     private func setQuickPanel(shown: Bool) {
@@ -248,6 +315,7 @@ final class KeyboardRootView: UIInputView {
         switch button.action {
         case .text: edit { $0.insert(button.text) }
         case .settings: showSettings()
+        case .emoji: showEmoji()
         case .hideKeyboard: onDismiss?()
         case .cursorStart: walkCursor(by: -10_000)
         case .cursorEnd: walkCursor(by: 10_000)
@@ -293,6 +361,11 @@ final class KeyboardRootView: UIInputView {
 extension KeyboardRootView: KeysViewDelegate {
     func keysView(_ view: KeysView, tapped key: Key, at point: KeyPoint?) {
         switch key.kind {
+        case .page(let page): return show(page)
+        case .character(let c): if takeForShortcut(c) { return }
+        default: if takeForShortcut(nil) { return }
+        }
+        switch key.kind {
         case .character(let c): edit { $0.type(c, at: point) }
         case .backspace: edit { $0.backspace() }
         case .enter: edit { $0.enter() }
@@ -301,17 +374,23 @@ extension KeyboardRootView: KeysViewDelegate {
             if page != .letters { show(.letters) }
         case .shift: edit { $0.toggleShift() }
         case .globe: onGlobe?()
-        case .page(let page): show(page)
         case .settings: showSettings()
+        case .page: break
         }
     }
 
     func keysView(_ view: KeysView, picked alternate: Character) {
+        if takeForShortcut(alternate) { return }
         edit { $0.type(alternate) }
     }
 
     func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key) {
+        if takeForShortcut(nil) { return }
+        if swipe == .down, case .character(let c) = key.kind, let text = options.shortcuts[String(c)] {
+            return edit { $0.insert(text) }
+        }
         switch (key.kind, swipe) {
+        case (.backspace, .left): return showEmoji()
         case (.space, .left), (.space, .right), (.shift, .up): return switchLanguage()
         case (.shift, .right): return show(.numbers)
         case (.shift, .down), (.page, .down): onGlobe?(); return
@@ -333,6 +412,7 @@ extension KeyboardRootView: KeysViewDelegate {
     func keysViewLockedShift(_ view: KeysView) { edit { $0.lockShift() } }
 
     func keysView(_ view: KeysView, held key: Key) {
+        if key.kind == .backspace { return showShortcuts() }
         guard key.kind == .shift else { return showSettings() }
         options.autocorrects.toggle()
         applyOptions()
@@ -350,8 +430,8 @@ extension KeyboardRootView: KeysViewDelegate {
     func keysView(_ view: KeysView, swipedWithTwoFingers swipe: Swipe) { setQuickPanel(shown: swipe == .up) }
 
     private func switchLanguage() {
-        edit { $0.switchLanguage() }
-        options.language = engine.language
+        edit { $0.use($0.language.next) }
+        if traits.kind == .text { options.language = engine.language }
         page = .letters
         rebuildLayout()
         message = engine.language.title

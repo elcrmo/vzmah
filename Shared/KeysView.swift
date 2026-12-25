@@ -6,7 +6,7 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, picked alternate: Character)
     func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key)
     func keysViewLockedShift(_ view: KeysView)
-    /// Shift or a page key was held.
+    /// Shift, backspace or a page key was held.
     func keysView(_ view: KeysView, held key: Key)
     /// A finger held still and then moved: whole steps since the last call.
     func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int)
@@ -124,7 +124,7 @@ final class KeysView: UIView {
 
     private func startSwipeHold(_ track: Track) {
         track.timer?.invalidate()
-        if track.swipe == .left, track.key.kind != .space {
+        if track.swipe == .left, track.key.kind != .space, track.key.kind != .backspace {
             // Keep holding after a swipe left to go on deleting.
             repeatAction(track, after: 0.5, every: 0.25) { [weak self] in
                 guard let self else { return }
@@ -219,15 +219,8 @@ final class KeysView: UIView {
     }
 
     private func startHold(_ track: Track) {
-        if track.key.kind == .backspace {
-            repeatAction(track, after: 0.4, every: 0.09) { [weak self] in
-                guard let self else { return }
-                self.delegate?.keysView(self, tapped: track.key, at: nil)
-            }
-            return
-        }
         switch track.key.kind {
-        case .shift, .page:
+        case .shift, .backspace, .page:
             track.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] _ in
                 guard let self else { return }
                 track.isSpent = true
@@ -239,7 +232,7 @@ final class KeysView: UIView {
                 track.showsAlternate = track.key.alternate != nil
                 self?.setNeedsDisplay()
             }
-        case .backspace, .enter, .globe, .settings: break
+        case .enter, .globe, .settings: break
         }
     }
 

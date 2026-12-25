@@ -216,9 +216,9 @@ public final class Engine {
 
     public func lockShift() { shift = .locked }
 
-    public func switchLanguage() {
+    public func use(_ language: Language) {
         if case .composing = state { state = .idle }
-        language = language.next
+        self.language = language
         refreshBar()
     }
 

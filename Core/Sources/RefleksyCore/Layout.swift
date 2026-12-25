@@ -45,6 +45,9 @@ public enum KeyKind: Equatable {
 
 public enum KeyboardPage: Equatable { case letters, numbers, symbols }
 
+/// What the text field is for. Address fields get their own key instead of the comma.
+public enum FieldKind: Equatable { case text, email, url }
+
 public struct Key: Equatable {
     public var kind: KeyKind
     /// Inserted on a long press.
@@ -79,7 +82,7 @@ public struct Layout {
 
     /// Without the bottom row the symbol pages carry a settings key instead.
     public static func make(language: Language, page: KeyboardPage, showsGlobe: Bool,
-                            showsBottomRow: Bool = true) -> Layout {
+                            showsBottomRow: Bool = true, field: FieldKind = .text) -> Layout {
         var rows: [[Key]]
         switch page {
         case .letters: rows = letterRows(language)
@@ -88,7 +91,7 @@ public struct Layout {
         case .symbols:
             rows = characterRows(["[]{}#%^*+=", "_\\|~<>€$£•", ".,?!'"], left: .page(.numbers), showsSettings: !showsBottomRow)
         }
-        if showsBottomRow { rows.append(bottomRow(page: page, showsGlobe: showsGlobe)) }
+        if showsBottomRow { rows.append(bottomRow(page: page, showsGlobe: showsGlobe, field: field)) }
         return Layout(rows: rows)
     }
 
@@ -136,12 +139,16 @@ public struct Layout {
         }
     }
 
-    private static func bottomRow(page: KeyboardPage, showsGlobe: Bool) -> [Key] {
+    private static func bottomRow(page: KeyboardPage, showsGlobe: Bool, field: FieldKind) -> [Key] {
         var parts: [(KeyKind, Float, Character?)] = [(.page(page == .letters ? .numbers : .letters), 0.14, nil)]
         if showsGlobe { parts.append((.globe, 0.11, nil)) }
-        parts.append((.character(","), 0.1, "!"))
+        switch field {
+        case .text: parts.append((.character(","), 0.1, "!"))
+        case .email: parts.append((.character("@"), 0.1, "_"))
+        case .url: parts.append((.character("/"), 0.1, ":"))
+        }
         parts.append((.space, showsGlobe ? 0.38 : 0.49, nil))
-        parts.append((.character("."), 0.1, "?"))
+        parts.append((.character("."), 0.1, field == .email ? "-" : "?"))
         parts.append((.enter, 0.17, nil))
         var x: Float = 0
         return parts.map { kind, width, alternate in

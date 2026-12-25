@@ -148,4 +148,27 @@ final class GestureTests: XCTestCase {
         app.buttons["7"].tap()
         XCTAssertEqual(text, "Дом7Дом Дом")
     }
+
+    func testEmojiAndShortcuts() {
+        type("дом")
+        backspace.press(forDuration: 0.9)
+        app.buttons["Добавить: Дом"].tap()
+        point(0.5 / 11, 1).tap()
+        XCTAssertEqual(text, "Дом")
+        swipe(from: middle, dx: 90, dy: 0)
+        swipe(from: point(0.5 / 11, 1), dx: 0, dy: 60)
+        XCTAssertEqual(text, "Дом Дом")
+        backspace.press(forDuration: 0.9)
+        XCTAssertTrue(app.staticTexts["Ф"].waitForExistence(timeout: 5))
+        saveScreenshot("shortcuts")
+        app.buttons["Готово"].tap()
+        swipe(from: backspace, dx: -90, dy: 0)
+        XCTAssertTrue(app.staticTexts["😀"].waitForExistence(timeout: 5))
+        saveScreenshot("emoji")
+        app.staticTexts["😀"].tap()
+        XCTAssertEqual(text, "Дом Дом😀")
+        swipe(from: middle, dx: 0, dy: 90)
+        type("я")
+        XCTAssertTrue(text.lowercased().hasSuffix("😀я"), text)
+    }
 }

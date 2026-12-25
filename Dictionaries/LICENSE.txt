@@ -3,3 +3,7 @@ ru.txt and en.txt are derived from https://github.com/hermitdave/FrequencyWords
 (https://creativecommons.org/licenses/by-sa/4.0/). Changes: filtered to words in
 each alphabet, likely typos removed, English contractions restored. The derived lists stay under
 CC BY-SA 4.0. See scripts/build_dictionaries.py.
+
+emoji.txt lists characters taken from https://github.com/milesj/emojibase
+(emojibase-data 18.0.0), MIT License, Copyright (c) 2017-2019 Miles Johnson.
+See scripts/build_emoji.py.

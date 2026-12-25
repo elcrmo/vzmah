@@ -59,6 +59,7 @@ final class KeyboardViewController: UIInputViewController {
     private func readTraits() {
         let proxy = textDocumentProxy
         keyboard.traits = FieldTraits(keyboardType: proxy.keyboardType ?? .default,
+                                      content: proxy.textContentType ?? nil,
                                       autocorrection: proxy.autocorrectionType ?? .default,
                                       capitalization: proxy.autocapitalizationType ?? .sentences)
     }

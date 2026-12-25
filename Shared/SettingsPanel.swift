@@ -1,47 +1,22 @@
 import UIKit
 import RefleksyCore
 
-/// Settings shown in place of the keys. Every option is free and open.
-final class SettingsPanel: UIView {
+/// Every option is free and open.
+final class SettingsPanel: ListPanel {
     var onChange: (() -> Void)?
     var onForgetWords: (() -> Void)?
-    var onClose: (() -> Void)?
 
     private let options = Settings.shared
-    private let stack = UIStackView()
     private let buttonList = UIStackView()
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .systemBackground
-        let scroll = UIScrollView()
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.axis = .vertical
-        stack.spacing = 14
-        addSubview(scroll)
-        scroll.addSubview(stack)
-        NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
-            stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 10),
-            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -16),
-            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32),
-        ])
+    init() {
+        super.init(title: "Настройки")
         build()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func build() {
-        let done = UIButton(type: .system, primaryAction: UIAction(title: "Готово") { [weak self] _ in self?.onClose?() })
-        done.titleLabel?.font = .boldSystemFont(ofSize: 17)
-        stack.addArrangedSubview(row("Настройки", done, bold: true))
-
         let slider = UISlider()
         slider.minimumValue = Settings.rowHeights.lowerBound
         slider.maximumValue = Settings.rowHeights.upperBound
@@ -95,11 +70,17 @@ final class SettingsPanel: UIView {
         buttonList.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let buttons = options.quickButtons
         for (index, item) in buttons.enumerated() {
-            let up = iconButton("chevron.up", "Выше: \(item.title)") { $0.swapAt(index, index - 1) }
+            let up = iconButton("chevron.up", "Выше: \(item.title)") { [weak self] in
+                self?.changeButtons { $0.swapAt(index, index - 1) }
+                self?.listButtons()
+            }
             up.isEnabled = index > 0
             let last: UIView
             if item.action == .text {
-                let remove = iconButton("trash", "Удалить: \(item.title)") { $0.remove(at: index) }
+                let remove = iconButton("trash", "Удалить: \(item.title)") { [weak self] in
+                    self?.changeButtons { $0.remove(at: index) }
+                    self?.listButtons()
+                }
                 remove.tintColor = .systemRed
                 last = remove
             } else {
@@ -123,18 +104,6 @@ final class SettingsPanel: UIView {
         }
     }
 
-    private func iconButton(_ symbol: String, _ label: String, change: @escaping (inout [QuickButton]) -> Void) -> UIButton {
-        let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
-            self?.changeButtons(change)
-            self?.listButtons()
-        })
-        button.setImage(UIImage(systemName: symbol), for: .normal)
-        button.accessibilityLabel = label
-        button.widthAnchor.constraint(equalToConstant: 36).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        return button
-    }
-
     private func changeButtons(_ change: (inout [QuickButton]) -> Void) {
         var buttons = options.quickButtons
         change(&buttons)
@@ -151,18 +120,5 @@ final class SettingsPanel: UIView {
             self.onChange?()
         }, for: .valueChanged)
         stack.addArrangedSubview(row(title, toggle))
-    }
-
-    private func row(_ title: String, _ control: UIView, bold: Bool = false) -> UIView {
-        let label = UILabel()
-        label.text = title
-        label.font = bold ? .boldSystemFont(ofSize: 17) : .systemFont(ofSize: 16)
-        label.adjustsFontSizeToFitWidth = true
-        control.setContentCompressionResistancePriority(.required, for: .horizontal)
-        control.setContentHuggingPriority(.required, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [label, control])
-        row.alignment = .center
-        row.spacing = 12
-        return row
     }
 }

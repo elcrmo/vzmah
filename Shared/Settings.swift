@@ -51,6 +51,19 @@ final class Settings {
         }
         set { store.set(try? JSONEncoder().encode(newValue), forKey: "quickButtons") }
     }
+    /// Text by the key that a swipe down inserts it from.
+    var shortcuts: [String: String] {
+        get { store.dictionary(forKey: "shortcuts") as? [String: String] ?? [:] }
+        set { store.set(newValue, forKey: "shortcuts") }
+    }
+    /// Latest first.
+    private(set) var recentEmoji: [String] {
+        get { store.stringArray(forKey: "recentEmoji") ?? [] }
+        set { store.set(newValue, forKey: "recentEmoji") }
+    }
+    func noteEmoji(_ emoji: String) {
+        recentEmoji = Array(([emoji] + recentEmoji.filter { $0 != emoji }).prefix(32))
+    }
     var language: Language {
         get { Language(rawValue: store.string(forKey: "language") ?? "") ?? .russian }
         set { store.set(newValue.rawValue, forKey: "language") }

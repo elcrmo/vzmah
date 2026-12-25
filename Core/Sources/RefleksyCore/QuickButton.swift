@@ -3,7 +3,7 @@ import Foundation
 /// A button on the panel above the keys.
 public struct QuickButton: Codable, Equatable {
     public enum Action: String, Codable, CaseIterable {
-        case copy, cut, paste, cursorStart, cursorEnd, hideKeyboard, settings
+        case copy, cut, paste, cursorStart, cursorEnd, emoji, hideKeyboard, settings
         /// Made by the user: inserts `text`.
         case text
     }

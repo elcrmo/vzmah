@@ -30,6 +30,15 @@ final class LayoutAndGestureTests: XCTestCase {
         }
     }
 
+    func testAddressFields() {
+        func bottom(_ field: FieldKind) -> [KeyKind] {
+            Layout.make(language: .english, page: .letters, showsGlobe: false, field: field).rows[3].map(\.kind)
+        }
+        XCTAssertTrue(bottom(.email).contains(.character("@")))
+        XCTAssertTrue(bottom(.url).contains(.character("/")))
+        XCTAssertFalse(bottom(.text).contains(.character("@")))
+    }
+
     func testHitTestingAndAlternates() {
         let layout = Layout.make(language: .russian, page: .letters, showsGlobe: false)
         XCTAssertEqual(layout.key(x: 0.01, y: 0.5).kind, .character("й"))

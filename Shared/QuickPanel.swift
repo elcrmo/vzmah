@@ -9,6 +9,7 @@ extension QuickButton {
         case .paste: return "doc.on.clipboard"
         case .cursorStart: return "arrow.left.to.line"
         case .cursorEnd: return "arrow.right.to.line"
+        case .emoji: return "face.smiling"
         case .hideKeyboard: return "keyboard.chevron.compact.down"
         case .settings: return "gearshape"
         case .text: return icon
@@ -22,6 +23,7 @@ extension QuickButton {
         case .paste: return "Вставить"
         case .cursorStart: return "Курсор в начало"
         case .cursorEnd: return "Курсор в конец"
+        case .emoji: return "Эмодзи"
         case .hideKeyboard: return "Скрыть клавиатуру"
         case .settings: return "Настройки"
         case .text: return text
@@ -32,7 +34,7 @@ extension QuickButton {
 /// The strip above the keys: pages of buttons, then a page of digits.
 final class QuickPanel: UIView {
     static let height: CGFloat = 44
-    private static let buttonsPerPage = 9
+    private static let buttonsPerPage = 10
 
     var onButton: ((QuickButton) -> Void)?
     var onAdd: (() -> Void)?
