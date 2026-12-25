@@ -16,6 +16,21 @@ extension QuickButton {
         }
     }
 
+    /// Nil for the user's own buttons: those keep the symbol they were made with.
+    var packIcon: Icon? {
+        switch action {
+        case .copy: return .copy
+        case .cut: return .cut
+        case .paste: return .paste
+        case .cursorStart: return .cursorStart
+        case .cursorEnd: return .cursorEnd
+        case .emoji: return .emoji
+        case .hideKeyboard: return .hide
+        case .settings: return .settings
+        case .text: return nil
+        }
+    }
+
     var title: String {
         switch action {
         case .copy: return "Копировать"
@@ -86,9 +101,9 @@ final class QuickPanel: UIView {
         backgroundColor = look.band(0)
         pages.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var items = buttons.filter { !$0.isHidden }.map { item in
-            button(symbol: item.symbol, title: item.title) { [weak self] in self?.onButton?(item) }
+            button(image: image(item), title: item.title) { [weak self] in self?.onButton?(item) }
         }
-        items.append(button(symbol: "plus", title: "Своя кнопка") { [weak self] in self?.onAdd?() })
+        items.append(button(image: look.icons.image(.plus, size: symbolSize), title: "Своя кнопка") { [weak self] in self?.onAdd?() })
         for start in stride(from: 0, to: items.count, by: Self.buttonsPerPage) {
             var page: [UIView] = Array(items[start ..< min(start + Self.buttonsPerPage, items.count)])
             // A short later page keeps the button size of the first one.
@@ -96,7 +111,7 @@ final class QuickPanel: UIView {
             addPage(page)
         }
         addPage("1234567890".map { digit in
-            button(symbol: nil, title: String(digit)) { [weak self] in self?.onDigit?(digit) }
+            button(image: nil, title: String(digit)) { [weak self] in self?.onDigit?(digit) }
         })
     }
 
@@ -107,11 +122,15 @@ final class QuickPanel: UIView {
         page.widthAnchor.constraint(equalTo: pager.frameLayoutGuide.widthAnchor).isActive = true
     }
 
-    private func button(symbol: String?, title: String, action: @escaping () -> Void) -> UIButton {
+    private func image(_ item: QuickButton) -> UIImage? {
+        if let icon = item.packIcon { return look.icons.image(icon, size: symbolSize) }
+        return UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .medium))
+    }
+
+    private func button(image: UIImage?, title: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system, primaryAction: UIAction { _ in action() })
-        if let symbol {
-            let configuration = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .medium)
-            button.setImage(UIImage(systemName: symbol, withConfiguration: configuration), for: .normal)
+        if let image {
+            button.setImage(image, for: .normal)
         } else {
             button.setTitle(title, for: .normal)
             button.titleLabel?.font = look.letterFont.withSize(symbolSize + 2)

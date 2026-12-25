@@ -9,6 +9,7 @@ final class AppearancePanel: ListPanel {
     private let preview: KeyboardPreview
     private let themes = ChipRow()
     private let fonts = ChipRow()
+    private let icons = ChipRow()
     private let fontNote = UILabel()
     private let backgrounds = ChipRow()
     private let backgroundNote = UILabel()
@@ -35,6 +36,7 @@ final class AppearancePanel: ListPanel {
             note.font = .systemFont(ofSize: 14)
             note.textColor = .secondaryLabel
         }
+        add(caption("Значки"), icons)
         add(caption("Фон"), backgrounds, backgroundNote)
         tintRow = addSlider("Цвет поверх фона", Settings.percent, options.tint) { $0.tint = $1 }
         blurRow = addSlider("Размытие фото", Settings.percent, options.blur) { $0.blur = $1 }
@@ -93,6 +95,7 @@ final class AppearancePanel: ListPanel {
 
     private func refresh() {
         listThemes()
+        listIcons()
         listBackgrounds()
         listFonts()
         listColors()
@@ -132,6 +135,16 @@ final class AppearancePanel: ListPanel {
         copy.isCustom = true
         copy.name = (1...).lazy.map { "Своя \($0)" }.first { !names.contains($0) } ?? "Своя"
         return copy
+    }
+
+    private func listIcons() {
+        icons.show(IconSet.allCases.map { set in
+            ChipRow.Chip(title: set.title, isSelected: set == options.icons) { [weak self] in
+                self?.options.icons = set
+                self?.listIcons()
+                self?.changed()
+            }
+        })
     }
 
     // MARK: Background

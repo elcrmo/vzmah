@@ -19,10 +19,19 @@ final class KeysView: UIView {
     weak var delegate: KeysViewDelegate?
 
     var layout = Layout.make(language: .russian, page: .letters, showsGlobe: false) {
-        didSet { setNeedsDisplay() }
+        didSet {
+            setNeedsDisplay()
+            setNeedsLayout()
+        }
     }
     var page = KeyboardPage.letters
-    var language = Language.russian { didSet { setNeedsDisplay() } }
+    var language = Language.russian {
+        didSet {
+            guard language != oldValue else { return }
+            setNeedsDisplay()
+            announceLanguage()
+        }
+    }
     var shift = ShiftState.off {
         didSet {
             guard shift != oldValue else { return }
@@ -30,7 +39,12 @@ final class KeysView: UIView {
             setNeedsDisplay()
         }
     }
-    var look = Look(Settings.shared) { didSet { setNeedsDisplay() } }
+    var look = Look(Settings.shared) {
+        didSet {
+            setNeedsDisplay()
+            setNeedsLayout()
+        }
+    }
 
     private final class Track {
         let key: Key
@@ -66,6 +80,8 @@ final class KeysView: UIView {
     private var jumps: [Jump] = []
     /// The wave of light over the middle row after a space.
     private let flash = CAGradientLayer()
+    /// The name on the space key: bright after a change, then faint.
+    private let languageLabel = UILabel()
     private var theme: Theme { look.theme }
     private var tracks: [UITouch: Track] = [:]
     /// Two fingers that landed almost at once: a two-finger swipe, or just fast typing.
@@ -83,12 +99,45 @@ final class KeysView: UIView {
         flash.endPoint = CGPoint(x: 1, y: 0.5)
         flash.opacity = 0
         layer.addSublayer(flash)
+        languageLabel.textAlignment = .center
+        addSubview(languageLabel)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let space = layout.rows.joined().first { $0.kind == .space }
+        languageLabel.isHidden = space == nil
+        guard let space, let place = frame(of: space) else { return }
+        languageLabel.text = "‹ \(language.title.lowercased()) ›"
+        languageLabel.font = look.letterFont.withSize(12)
+        languageLabel.textColor = theme[.letters]
+        // Not `frame`: a fade may be running.
+        languageLabel.bounds = CGRect(origin: .zero, size: place.size)
+        languageLabel.center = CGPoint(x: place.midX, y: place.midY)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { announceLanguage() }
+    }
+
+    private func announceLanguage() {
+        setNeedsLayout()
+        languageLabel.layer.removeAllAnimations()
+        languageLabel.alpha = 1
+        UIView.animate(withDuration: 0.7, delay: 0.9, options: [.allowUserInteraction, .curveEaseOut]) {
+            self.languageLabel.alpha = 0.35
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Room above the letters for the word choice, in the colour of the top row.
-    var topInset: CGFloat = 5 { didSet { if topInset != oldValue { setNeedsDisplay() } } }
+    var topInset: CGFloat = 5 { didSet {
+            guard topInset != oldValue else { return }
+            setNeedsDisplay()
+            setNeedsLayout()
+        } }
 
     /// Keeps the words as close to the top letters as Fleksy does, whatever the key height.
     static func topInset(rowHeight: CGFloat, wordSize: CGFloat) -> CGFloat {
@@ -431,32 +480,31 @@ final class KeysView: UIView {
             let isUpper = shift != .off && page == .letters
             draw(text: isUpper ? String(shown).uppercased() : String(shown), size: look.letterFont.pointSize, in: frame)
         case .shift:
-            draw(symbol: shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", in: frame)
-        case .backspace: draw(symbol: "delete.left", in: frame)
-        case .enter: draw(symbol: "return", in: frame)
-        case .globe: draw(symbol: "globe", in: frame)
-        case .settings: draw(symbol: "gearshape", in: frame)
+            draw(shift == .locked ? .caps : shift == .on ? .shiftOn : .shift, in: frame)
+        case .backspace: draw(.backspace, in: frame)
+        case .enter: draw(.enter, in: frame)
+        case .globe: draw(.globe, in: frame)
+        case .settings: draw(.settings, in: frame)
         case .page(let page):
             let title = page == .letters ? (language == .russian ? "АБВ" : "ABC") : page == .numbers ? "123" : "#+="
             draw(text: title, size: 15, in: frame)
-        case .space:
-            draw(text: "‹ \(language.title) ›", size: 14, alpha: 0.8, in: frame)
+        case .space: break // languageLabel
         }
     }
 
-    private func draw(text: String, size: CGFloat, alpha: CGFloat = 1, in frame: CGRect) {
+    private func draw(text: String, size: CGFloat, in frame: CGRect) {
         let string = NSAttributedString(string: text, attributes: [
             .font: look.letterFont.withSize(size),
-            .foregroundColor: theme[.letters].withAlphaComponent(theme[.letters].cgColor.alpha * alpha),
+            .foregroundColor: theme[.letters],
         ])
         let extent = string.size()
         string.draw(at: CGPoint(x: frame.midX - extent.width / 2, y: frame.midY - extent.height / 2))
     }
 
-    private func draw(symbol: String, in frame: CGRect) {
-        let configuration = UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)
-        guard let image = UIImage(systemName: symbol, withConfiguration: configuration)?
-            .withTintColor(theme[.letters], renderingMode: .alwaysOriginal) else { return }
+    private func draw(_ icon: Icon, in frame: CGRect) {
+        let color = theme[.letters]
+        let tint = color.withAlphaComponent(color.cgColor.alpha * look.icons.opacity(icon))
+        guard let image = look.icons.image(icon, size: 18)?.withTintColor(tint, renderingMode: .alwaysOriginal) else { return }
         image.draw(at: CGPoint(x: frame.midX - image.size.width / 2, y: frame.midY - image.size.height / 2))
     }
 }

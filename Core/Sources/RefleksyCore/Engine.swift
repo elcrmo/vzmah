@@ -38,6 +38,8 @@ public final class Engine {
         var selected: Int
         /// Text after the word that belongs to the commit: " " or nothing.
         var trailing: String
+        /// The text before the word, to know the place again later.
+        var place = ""
         var word: String { options[selected] }
     }
 
@@ -65,6 +67,8 @@ public final class Engine {
     private var correctors: [Language: Corrector] = [:]
     public let personal: [Language: PersonalWords]
     private var state: State = .idle
+    /// The latest commits, so that erasing back to a word brings its choices back.
+    private var history: [Committed] = []
     /// Words the user chose over a correction. Not corrected again this session.
     private var accepted: Set<String> = []
     /// Text that `shift` was last worked out from.
@@ -166,7 +170,7 @@ public final class Engine {
             state = .composing(Array(taps.dropLast()))
         } else {
             let word = trailingWord(of: String(remaining))
-            state = word.isEmpty ? .idle : .composing(word.map { Tap($0) })
+            state = word.isEmpty ? recalled(in: String(remaining)) : .composing(word.map { Tap($0) })
         }
         finish(before: String(remaining))
     }
@@ -196,7 +200,7 @@ public final class Engine {
             drop { !$0.isWhitespace && !Self.isWordCharacter($0) && !$0.isNumber }
         }
         for _ in 0 ..< max(count, 1) { target.deleteBackward() }
-        state = .idle
+        state = recalled(in: String(rest))
         finish(before: String(rest))
     }
 
@@ -301,10 +305,37 @@ public final class Engine {
     private func commit(_ taps: [Tap], trailing: String) {
         let typed = String(taps.map(\.character))
         let (options, chosen) = options(for: taps)
+        let place = Self.place(of: typed, in: target.textBeforeCursor)
         if options[chosen] != typed { replace(typed, with: options[chosen] + trailing) }
         else if !trailing.isEmpty { target.insert(trailing) }
         personal[language]?.noteUse(options[chosen])
-        state = .committed(Committed(typed: taps, options: options, selected: chosen, trailing: trailing))
+        let commit = Committed(typed: taps, options: options, selected: chosen, trailing: trailing, place: place)
+        state = .committed(commit)
+        history = history.suffix(30) + [commit]
+    }
+
+    private static func place(of word: String, in text: String) -> String {
+        String(text.dropLast(word.count).suffix(20))
+    }
+
+    /// The commit that wrote the word at the end of `text`, if it is still known.
+    private func recall(in text: String) -> Committed? {
+        let trailing = text.hasSuffix(" ") ? " " : ""
+        let body = String(text.dropLast(trailing.count))
+        guard var commit = history.last(where: { commit in
+            guard body.hasSuffix(commit.word) else { return false }
+            // Fields may cut off the start of their text.
+            let place = Self.place(of: commit.word, in: body)
+            return place.hasSuffix(commit.place) && !(commit.place.isEmpty && place.last.map(Self.isWordCharacter) == true)
+                || !place.isEmpty && commit.place.hasSuffix(place)
+        }) else { return nil }
+        commit.trailing = trailing
+        return commit
+    }
+
+    /// The word before a space can be revised again; without the space it is being typed.
+    private func recalled(in text: String) -> State {
+        text.hasSuffix(" ") ? recall(in: text).map(State.committed) ?? .idle : .idle
     }
 
     /// The typed word first, then dictionary words, and which one autocorrect picks.
@@ -339,7 +370,14 @@ public final class Engine {
         notice = nil
         if target.hasSelection { return }
         switch state {
-        case .composing(let taps): commit(taps, trailing: " ")
+        case .composing(let taps):
+            if var old = recall(in: target.textBeforeCursor), old.word == String(taps.map(\.character)) {
+                target.insert(" ")
+                old.trailing = " "
+                state = .committed(old)
+            } else {
+                commit(taps, trailing: " ")
+            }
         case .idle: reopenLastWord()
         case .committed, .punctuation: break
         }
@@ -375,6 +413,7 @@ public final class Engine {
             commit.selected = index
             replace(old, with: commit.word + commit.trailing)
             accepted.insert(commit.word.lowercased())
+            history = history.suffix(30) + [commit]
             state = .committed(commit)
         case .punctuation(let current):
             guard Self.punctuation.indices.contains(index), index != current else { return }
@@ -389,6 +428,7 @@ public final class Engine {
     /// Makes the word before the cursor revisable again.
     private func reopenLastWord() {
         let text = target.textBeforeCursor
+        if let old = recall(in: text) { return state = .committed(old) }
         let trailing = text.hasSuffix(" ") ? " " : ""
         let word = trailingWord(of: String(text.dropLast(trailing.count)))
         guard !word.isEmpty else { return }

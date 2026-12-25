@@ -97,6 +97,33 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "Норм.) (")
     }
 
+    func testErasingBackToAWordBringsItsChoicesBack() {
+        for erase in [{ (e: Engine) in e.deleteWord() }, { e in for _ in 0 ..< 4 { e.backspace() } }] {
+            let field = FakeField(), e = makeEngine(field)
+            e.typeWord("превет")
+            e.space()
+            e.typeWord("мир")
+            e.space()
+            erase(e)
+            XCTAssertEqual(field.textBeforeCursor, "Привет ")
+            XCTAssertEqual(e.bar.items.first, "Превет", "shown before any swipe")
+            e.previousOption()
+            XCTAssertEqual(field.textBeforeCursor, "Превет ")
+            e.nextOption()
+            XCTAssertEqual(field.textBeforeCursor, "Привет ")
+        }
+        // Also with the space erased, and with the same word twice.
+        let field = FakeField(), e = makeEngine(field)
+        e.typeWord("превет")
+        e.space()
+        e.typeWord("привет")
+        e.space()
+        e.deleteWord()
+        e.backspace()
+        e.previousOption()
+        XCTAssertEqual(field.textBeforeCursor, "Превет ")
+    }
+
     func testPunctuationKeyAttachesToWord() {
         let e = makeEngine(field)
         e.typeWord("привет"); e.space(); e.type(","); e.typeWord("мир"); e.type("!")

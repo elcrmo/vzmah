@@ -466,7 +466,8 @@ extension KeyboardRootView: KeysViewDelegate {
         if traits.kind == .text { options.language = engine.language }
         page = .letters
         rebuildLayout()
-        message = engine.language.title
+        // The space key shows the change itself.
+        message = showsBottomRow ? nil : engine.language.title
         refresh()
     }
 }

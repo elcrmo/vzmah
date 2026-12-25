@@ -204,6 +204,8 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(app.buttons["Бумага"].waitForExistence(timeout: 5))
         app.buttons["Бумага"].tap()
         saveScreenshot("appearance")
+        app.buttons["Залитые"].tap()
+        saveScreenshot("icons")
         app.buttons["Ночь"].tap()
         app.buttons["Готово"].tap()
         type("дом")

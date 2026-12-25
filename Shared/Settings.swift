@@ -82,6 +82,10 @@ final class Settings {
         get { Background(rawValue: store.string(forKey: "background") ?? "") ?? .theme }
         set { store.set(newValue.rawValue, forKey: "background") }
     }
+    var icons: IconSet {
+        get { IconSet(rawValue: store.string(forKey: "icons") ?? "") ?? .system }
+        set { store.set(newValue.rawValue, forKey: "icons") }
+    }
     /// Grows with every new photo; 0 if there is none.
     var photoVersion: Int {
         get { store.integer(forKey: "photoVersion") }

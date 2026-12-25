@@ -78,6 +78,7 @@ struct Look: Equatable {
     /// How much of the rows' colour is left over glass or a photo.
     private let tint: CGFloat
     let hasGlassKeys: Bool
+    let icons: IconSet
     let highlightsKeys: Bool
     /// How high a pressed letter jumps, in key heights.
     let jump: CGFloat
@@ -90,6 +91,7 @@ struct Look: Equatable {
         theme = options.theme
         photo = options.background == .photo ? Photo(version: options.photoVersion, blur: Int(options.blur)) : nil
         tint = options.background == .theme ? 1 : CGFloat(options.tint) / 100
+        icons = options.icons
         hasGlassKeys = options.hasGlassKeys
         highlightsKeys = options.highlightsKeys
         jump = CGFloat(options.jump) / 100
