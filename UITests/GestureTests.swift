@@ -206,6 +206,7 @@ final class GestureTests: XCTestCase {
         saveScreenshot("appearance")
         saveScreenshot("appearance-top")
         app.buttons["Залитые"].tap()
+        app.buttons["Mulish"].tap()
         saveScreenshot("icons")
         app.buttons["Ночь"].tap()
         app.buttons["Готово"].tap()

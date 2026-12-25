@@ -192,7 +192,7 @@ final class AppearancePanel: ListPanel {
 
     private func listFonts() {
         let choices = [(FontStore.system, "Системный"), (FontStore.rounded, "Округлый")]
-            + options.fonts.map { ($0.id, $0.title) }
+            + (FontStore.bundled + FontStore.builtIn).map { ($0, $0) } + options.fonts.map { ($0.id, $0.title) }
         var chips = choices.map { id, title in
             ChipRow.Chip(title: title, isSelected: id == options.font) { [weak self] in self?.choose(id) }
         }
@@ -208,7 +208,8 @@ final class AppearancePanel: ListPanel {
             })
         }
         fonts.show(chips)
-        fontNote.text = isOwn ? "Толщина меняется только у системного и округлого шрифта."
+        fontNote.text = isOwn ? "У своего шрифта толщина такая, как в файле."
+            : options.font == "Avenir" || options.font == "Futura" ? "В этом шрифте есть только английские буквы, русские будут системными."
             : "Свой шрифт: в приложении Refleksy выбери файл TTF или OTF, вернись сюда и нажми «+ Из буфера»."
     }
 
