@@ -170,6 +170,19 @@ final class GestureTests: XCTestCase {
         XCTAssertEqual(text, "Дом7Дом Дом")
     }
 
+    /// Buttons outlive the app's files, as after removing and installing it again.
+    func testBackup() {
+        type("дом")
+        app.buttons["Своя кнопка"].tap()
+        XCTAssertTrue(app.buttons["envelope"].waitForExistence(timeout: 5))
+        app.buttons["envelope"].tap()
+        XCTAssertTrue(app.buttons["Дом"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 3)
+        app.launchArguments = ["-startsAfresh", "YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Дом"].waitForExistence(timeout: 60))
+    }
+
     func testEmojiAndShortcuts() {
         type("дом")
         backspace.press(forDuration: 0.9)

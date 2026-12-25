@@ -55,7 +55,7 @@ jobs:
         tests:
           - testWordGestures testHolds testPreviousWordAndQuickSymbols
           - testShiftAndBackspaceGestures testHoldingShiftTogglesAutocorrection
-          - testQuickPanel testWithoutBottomRow
+          - testQuickPanel testWithoutBottomRow testBackup
           - testAppearance
           - testEmojiAndShortcuts testGlassAndPhoto
     steps:

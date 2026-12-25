@@ -25,6 +25,18 @@ if [ "${CHECKS_SYSTEM:-}" = true ]; then
   sleep 25
   echo "keyboard process: $(pgrep -x RefleksyKeyboard || echo none)"
   xcrun simctl io "$device" screenshot system.png
+  # A new version installed over the old one must keep the keyboard's words and settings.
+  containers=~/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Data/PluginKitPlugin
+  for folder in "$containers"/*/; do
+    grep -aq "$bundle.extension" "$folder"/.com.apple.mobile_container_manager.metadata.plist || continue
+    echo "keyboard container before: $folder: $(ls "$folder" | tr '\n' ' ')"
+    echo '{"проверка":1}' > "$folder/Documents/words-check.json"
+  done
+  xcrun simctl install "$device" build/Build/Products/Release-iphonesimulator/Refleksy.app
+  xcrun simctl launch "$device" $bundle --system-keyboard
+  sleep 15
+  kept=$(ls "$containers"/*/Documents/words-check.json 2>/dev/null)
+  echo "words after an update: ${kept:-LOST}"
   for report in ~/Library/Logs/DiagnosticReports/RefleksyKeyboard*; do
     [ -f "$report" ] && echo "crash: $report" && head -c 6000 "$report"
   done

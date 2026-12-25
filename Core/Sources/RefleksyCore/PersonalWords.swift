@@ -3,6 +3,7 @@ import Foundation
 /// Words the user taught the keyboard, stored as JSON on the device.
 public final class PersonalWords {
     public private(set) var words: [String: Int] = [:]
+    public var onSave: (() -> Void)?
     private let url: URL?
 
     public init(url: URL? = nil) {
@@ -37,6 +38,9 @@ public final class PersonalWords {
 
     private func save() {
         guard let url, let data = try? JSONEncoder().encode(words) else { return }
+        // The keyboard's own folder may not have a Documents directory yet.
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+        onSave?()
     }
 }

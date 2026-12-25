@@ -63,12 +63,13 @@ final class KeyboardRootView: UIInputView {
     private var message: String?
     /// Text waiting for the key that becomes its shortcut.
     private var newShortcut: String?
+    private var settingsObserver: NSObjectProtocol?
 
     init(target: TextTarget) {
-        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         var personal: [Language: PersonalWords] = [:]
         for language in Language.allCases {
-            personal[language] = PersonalWords(url: folder?.appendingPathComponent("words-\(language.rawValue).json"))
+            personal[language] = PersonalWords(url: Backup.wordsURL(language))
+            personal[language]?.onSave = Backup.saveSoon
         }
         self.target = target
         engine = Engine(target: target, language: Settings.shared.language, personal: personal)
@@ -80,7 +81,12 @@ final class KeyboardRootView: UIInputView {
         applyOptions()
         rebuildLayout()
         loadDictionaries()
+        Backup.saveSoon()
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in Backup.saveSoon() }
     }
+
+    deinit { if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) } }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 

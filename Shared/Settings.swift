@@ -15,6 +15,7 @@ final class Settings {
     static let percent: ClosedRange<Float> = 0 ... 100
 
     private init() {
+        Backup.restoreIfNeeded(into: store)
         store.register(defaults: [
             "rowHeight": 54, "letterSize": 23, "wordSize": 11, "letterWeight": 3, "wordWeight": 3, "autocorrects": true,
             "panelHeight": 30, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
