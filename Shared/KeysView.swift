@@ -55,7 +55,8 @@ final class KeysView: UIView {
         /// The touch already did its job, so lifting the finger does nothing.
         var isSpent = false
         /// A page key turns the page as soon as it is touched. A hold or a swipe still counts.
-        var hasTurnedPage = false
+        var hasTurnedPage: Bool { turnedFrom != nil }
+        var turnedFrom: KeyboardPage?
         var timer: Timer?
         /// Set once the finger has rested long enough to move the cursor.
         var isHeld = false
@@ -183,7 +184,7 @@ final class KeysView: UIView {
             added.forEach(startHold)
         }
         if added.count == 1, pair == nil, case .page = added[0].key.kind {
-            added[0].hasTurnedPage = true
+            added[0].turnedFrom = page
             delegate?.keysView(self, tapped: added[0].key, at: nil)
         }
         setNeedsDisplay()
@@ -243,9 +244,15 @@ final class KeysView: UIView {
         return false
     }
 
+    /// A swipe right goes from the letters to the symbols or back, and the touch may have done that.
+    private func hasArrived(_ track: Track) -> Bool {
+        guard let start = track.turnedFrom else { return false }
+        return start == .letters || page == .letters
+    }
+
     private func finish(_ track: Track, as swipe: Swipe) {
         track.isSpent = true
-        if track.hasTurnedPage, swipe == .right { return }
+        if swipe == .right, hasArrived(track) { return }
         delegate?.keysView(self, swiped: swipe, from: track.key)
     }
 
@@ -348,7 +355,7 @@ final class KeysView: UIView {
         guard !track.isSpent else { return }
         track.isSpent = true
         if track.cursorOrigin != nil { return }
-        if track.hasTurnedPage, track.swipe == nil || track.swipe == .right { return }
+        if track.hasTurnedPage, track.swipe == nil { return }
         if track.showsAlternate, let alternate = track.key.alternate {
             delegate?.keysView(self, picked: alternate)
         } else if let swipe = track.swipe {
