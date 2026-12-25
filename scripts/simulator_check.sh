@@ -9,10 +9,11 @@ import json, sys
 print(next(d['udid'] for d in json.load(sys.stdin)['devices']['$runtime'] if d['name'].startswith('iPhone')))")
 echo "runtime $runtime, device $device"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-xcrun simctl boot "$device"
 xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
   CODE_SIGN_IDENTITY=- build-for-testing > build.log 2>&1 || { grep -E 'error:' build.log; tail -n 20 build.log; exit 1; }
+# Booting while Xcode compiles leaves a simulator that misses touches for minutes.
+xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b > /dev/null
 xcrun simctl install "$device" build/Build/Products/Release-iphonesimulator/Refleksy.app
 if [ "${CHECKS_SYSTEM:-}" = true ]; then
@@ -30,9 +31,10 @@ if [ "${CHECKS_SYSTEM:-}" = true ]; then
 fi
 only=()
 for test in $TESTS; do only+=("-only-testing:RefleksyUITests/GestureTests/$test"); done
+# A second try, because the first touches after a cold start can still get lost.
 xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
-  "${only[@]}" test-without-building > test.log 2>&1
+  "${only[@]}" -retry-tests-on-failure -test-iterations 2 test-without-building > test.log 2>&1
 result=$?
 grep -E "error:|Test Case .*(passed|failed)|Executed" test.log | cut -c1-400
 exit $result

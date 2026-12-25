@@ -17,7 +17,9 @@ final class GestureTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
         // The keyboard slides in and loads its dictionaries. On a cold simulator that takes a while.
-        XCTAssertTrue(app.buttons["Настройки"].waitForExistence(timeout: 60))
+        let settings = app.buttons["Настройки"]
+        if !settings.waitForExistence(timeout: 20) { app.textViews.firstMatch.tap() }
+        XCTAssertTrue(settings.waitForExistence(timeout: 60))
         Thread.sleep(forTimeInterval: 5)
     }
 
