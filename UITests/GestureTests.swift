@@ -204,6 +204,7 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(app.buttons["Бумага"].waitForExistence(timeout: 5))
         app.buttons["Бумага"].tap()
         saveScreenshot("appearance")
+        saveScreenshot("appearance-top")
         app.buttons["Залитые"].tap()
         saveScreenshot("icons")
         app.buttons["Ночь"].tap()
@@ -211,8 +212,8 @@ final class GestureTests: XCTestCase {
         type("дом")
         swipe(from: middle, dx: 90, dy: 0)
         XCTAssertEqual(text, "Дом ")
-        // The letter stays up while the finger is down.
+        // The letter stays up while the finger is down, on a side key too.
         DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { self.saveScreenshot("jump") }
-        point(4.5 / 11, 1).press(forDuration: 3)
+        point(0.5 / 11, 1).press(forDuration: 3)
     }
 }

@@ -43,6 +43,14 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.fieldChanged()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        keyboard.didAppear()
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    }
+
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.left, .right, .bottom] }
+
     override func textDidChange(_ textInput: UITextInput?) {
         guard keyboard != nil else { return }
         keyboard.showsGlobe = needsInputModeSwitchKey

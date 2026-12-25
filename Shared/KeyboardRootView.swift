@@ -139,6 +139,9 @@ final class KeyboardRootView: UIInputView {
         }
     }
 
+    /// The window gets its gestures only once the keyboard is on screen.
+    func didAppear() { keys.receiveTouchesAtOnce() }
+
     // MARK: State
 
     func fieldChanged() {

@@ -108,8 +108,8 @@ final class KeysView: UIView {
         let space = layout.rows.joined().first { $0.kind == .space }
         languageLabel.isHidden = space == nil
         guard let space, let place = frame(of: space) else { return }
-        languageLabel.text = "‹ \(language.title.lowercased()) ›"
-        languageLabel.font = look.letterFont.withSize(12)
+        languageLabel.text = "◁ \(language.title.lowercased()) ▷"
+        languageLabel.font = look.letterFont.withSize(11)
         languageLabel.textColor = theme[.letters]
         // Not `frame`: a fade may be running.
         languageLabel.bounds = CGRect(origin: .zero, size: place.size)
@@ -118,15 +118,23 @@ final class KeysView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { announceLanguage() }
+        guard window != nil else { return }
+        announceLanguage()
+        receiveTouchesAtOnce()
+    }
+
+    /// iOS holds back touches near the sides of the screen in case they become a system
+    /// gesture, so the outer keys would react only once the finger is gone.
+    func receiveTouchesAtOnce() {
+        window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
     }
 
     private func announceLanguage() {
         setNeedsLayout()
         languageLabel.layer.removeAllAnimations()
         languageLabel.alpha = 1
-        UIView.animate(withDuration: 0.7, delay: 0.9, options: [.allowUserInteraction, .curveEaseOut]) {
-            self.languageLabel.alpha = 0.35
+        UIView.animate(withDuration: 0.3, delay: 1.7, options: [.allowUserInteraction, .curveEaseInOut]) {
+            self.languageLabel.alpha = 0.18
         }
     }
 
