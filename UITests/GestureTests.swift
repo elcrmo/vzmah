@@ -200,7 +200,7 @@ final class GestureTests: XCTestCase {
     }
 
     func testAppearance() {
-        point(0.07, 3).press(forDuration: 0.9)
+        app.buttons["Настройки"].tap()
         app.buttons["Темы, шрифты и цвета"].tap()
         XCTAssertTrue(app.buttons["Бумага"].waitForExistence(timeout: 5))
         app.buttons["Бумага"].tap()

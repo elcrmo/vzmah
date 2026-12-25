@@ -56,7 +56,8 @@ jobs:
           - testWordGestures testHolds
           - testShiftAndBackspaceGestures testHoldingShiftTogglesAutocorrection
           - testQuickPanel testWithoutBottomRow
-          - testEmojiAndShortcuts testGlassAndPhoto testAppearance
+          - testAppearance
+          - testEmojiAndShortcuts testGlassAndPhoto
     steps:
       - uses: actions/checkout@v4
       - run: scripts/generate_project.sh
