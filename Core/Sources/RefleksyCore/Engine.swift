@@ -184,6 +184,11 @@ public final class Engine {
             target.deleteBackward()
             target.insert(Self.punctuation[0] + " ")
             state = .punctuation(0, trailing: " ")
+        } else if !target.hasSelection, text.hasSuffix(" "), case .punctuation(let index, _) = lastMark(in: text) {
+            // Each further swipe adds the same mark: "да. " becomes "да.. ".
+            target.deleteBackward()
+            target.insert(Self.punctuation[index].trimmingCharacters(in: .whitespaces) + " ")
+            state = .punctuation(index, trailing: " ")
         } else {
             target.insert(" ")
             state = text.hasSuffix(" ") ? .idle : mark(at: text + " ")
@@ -376,6 +381,12 @@ public final class Engine {
     /// The word before a space can be revised again; without the space it is being typed.
     private func recalled(in text: String) -> State {
         text.hasSuffix(" ") ? recall(in: text).map(State.committed) ?? .idle : .idle
+    }
+
+    /// The mark just written, or else the one at the end of `text`.
+    private func lastMark(in text: String) -> State {
+        if autocorrects, case .punctuation(let index, let trailing) = state, text.hasSuffix(Self.punctuation[index] + trailing) { return state }
+        return mark(at: text)
     }
 
     /// The mark at the end of `text`, ready to be swapped for another.

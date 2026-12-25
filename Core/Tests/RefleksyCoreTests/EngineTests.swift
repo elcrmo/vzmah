@@ -55,6 +55,29 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "Привет ")
     }
 
+    func testMoreSwipesRightRepeatTheMark() {
+        let e = makeEngine(field)
+        e.typeWord("привет")
+        for expected in ["Привет ", "Привет. ", "Привет.. ", "Привет... "] {
+            e.space()
+            XCTAssertEqual(field.textBeforeCursor, expected)
+        }
+        XCTAssertEqual(e.shift, .on)
+        for (mark, expected) in [("?", "Да?? "), ("!", "Да!! "), (",", "Да,, "), (":", "Да:: ")] {
+            let field = FakeField(), e = makeEngine(field)
+            e.typeWord("да"); e.space(); e.type(Character(mark)); e.space()
+            XCTAssertEqual(field.textBeforeCursor, expected)
+            e.deleteWord()
+            XCTAssertEqual(field.textBeforeCursor, "Да\(mark) ")
+        }
+        // A mark chosen with a swipe repeats as well, the dash too.
+        let field = FakeField(), chosen = makeEngine(field)
+        chosen.typeWord("да"); chosen.space(); chosen.space(); chosen.previousOption()
+        XCTAssertEqual(field.textBeforeCursor, "Да — ")
+        chosen.space()
+        XCTAssertEqual(field.textBeforeCursor, "Да —— ")
+    }
+
     func testSwipeLeftDeletesWordAndTrailingSpace() {
         let e = makeEngine(field)
         e.typeWord("привет"); e.space(); e.typeWord("мир"); e.space()
