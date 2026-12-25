@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds for a simulator, shows Refleksy as the system keyboard in a normal text
-# field (system.png), then runs the gesture tests.
+# field (system.png), then runs the gesture tests unless SYSTEM_ONLY=true.
 set -u
 bundle=app.refleksy.keyboard
 runtime=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -n 1)
@@ -18,8 +18,15 @@ xcrun simctl install "$device" build/Build/Products/Release-iphonesimulator/Refl
 xcrun simctl spawn "$device" defaults write -g AppleKeyboards -array $bundle.extension
 xcrun simctl spawn "$device" defaults write -g AppleKeyboardsExpanded -int 1
 xcrun simctl launch "$device" $bundle --system-keyboard
+# On a cold simulator the extension can take minutes to start; until then iOS shows its own keyboard.
+for _ in $(seq 24); do pgrep -x RefleksyKeyboard > /dev/null && break; sleep 10; done
 sleep 25
+echo "keyboard process: $(pgrep -x RefleksyKeyboard || echo none)"
 xcrun simctl io "$device" screenshot system.png
+for report in ~/Library/Logs/DiagnosticReports/RefleksyKeyboard*; do
+  [ -f "$report" ] && echo "crash: $report" && head -c 6000 "$report"
+done
+[ "${SYSTEM_ONLY:-}" = true ] && exit 0
 xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
   test-without-building > test.log 2>&1
