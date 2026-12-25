@@ -166,7 +166,7 @@ final class KeysView: UIView {
         var added: [Track] = []
         for touch in touches {
             let point = touch.location(in: self)
-            let key = key(at: point)
+            let key = self.key(at: point)
             let track = Track(key: key, start: point)
             tracks[touch] = track
             jump(key)
