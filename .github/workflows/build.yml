@@ -55,8 +55,8 @@ jobs:
         tests:
           - testWordGestures testHolds testPreviousWordAndQuickSymbols
           - testShiftAndBackspaceGestures testHoldingShiftTogglesAutocorrection
-          - testQuickPanel testWithoutBottomRow testBackup
-          - testAppearance
+          - testQuickPanel testWithoutBottomRow
+          - testAppearance testBackup
           - testEmojiAndShortcuts testGlassAndPhoto
     steps:
       - uses: actions/checkout@v4
