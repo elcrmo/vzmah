@@ -235,6 +235,9 @@ final class GestureTests: XCTestCase {
 
     func testAppearance() {
         app.buttons["Настройки"].tap()
+        XCTAssertTrue(app.sliders.element(boundBy: 1).waitForExistence(timeout: 5))
+        app.sliders.element(boundBy: 1).adjust(toNormalizedSliderPosition: 1)
+        saveScreenshot("heights")
         app.buttons["Темы, шрифты и цвета"].tap()
         XCTAssertTrue(app.buttons["Бумага"].waitForExistence(timeout: 5))
         app.buttons["Бумага"].tap()

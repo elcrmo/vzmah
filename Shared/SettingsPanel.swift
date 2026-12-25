@@ -9,6 +9,7 @@ final class SettingsPanel: ListPanel {
 
     private let options = Settings.shared
     private let buttonList = UIStackView()
+    private let sample = HeightSample()
 
     init() {
         super.init(title: "Настройки")
@@ -18,8 +19,6 @@ final class SettingsPanel: ListPanel {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func build() {
-        addSlider("Высота клавиш", Settings.rowHeights, options.rowHeight) { $0.rowHeight = $1 }
-
         let look = UIButton(type: .system, primaryAction: UIAction(title: "Темы, шрифты и цвета") { [weak self] _ in
             self?.onAppearance?()
         })
@@ -27,9 +26,12 @@ final class SettingsPanel: ListPanel {
         look.contentHorizontalAlignment = .leading
         stack.addArrangedSubview(look)
 
-        addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
+        addSlider("Высота клавиш", Settings.rowHeights, options.rowHeight) { $0.rowHeight = $1 }
         addSwitch("Панель над клавишами", options.showsQuickPanel) { $0.showsQuickPanel = $1 }
         addSlider("Высота панели", Settings.panelHeights, options.panelHeight) { $0.panelHeight = $1 }
+        stack.addArrangedSubview(sample)
+        sample.refresh()
+        addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
         addSwitch("Свайп вверх листает вперёд", options.invertsSwipes) { $0.invertsSwipes = $1 }
@@ -97,6 +99,7 @@ final class SettingsPanel: ListPanel {
         var buttons = options.quickButtons
         change(&buttons)
         options.quickButtons = buttons
+        sample.refresh()
         onChange?()
     }
 
@@ -106,13 +109,14 @@ final class SettingsPanel: ListPanel {
         slider.minimumValue = range.lowerBound
         slider.maximumValue = range.upperBound
         slider.value = value
-        slider.isContinuous = false
         slider.widthAnchor.constraint(equalToConstant: 170).isActive = true
         slider.addAction(UIAction { [weak self, weak slider] _ in
             guard let self, let slider else { return }
             apply(self.options, slider.value.rounded())
-            self.onChange?()
+            self.sample.refresh()
         }, for: .valueChanged)
+        // The keyboard itself, and this list with it, changes only at the end of the drag.
+        slider.addAction(UIAction { [weak self] _ in self?.onChange?() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
         stack.addArrangedSubview(row(title, slider))
     }
 
@@ -120,7 +124,57 @@ final class SettingsPanel: ListPanel {
         addSwitch(title, value) { [weak self] isOn in
             guard let self else { return }
             apply(self.options, isOn)
+            self.sample.refresh()
             self.onChange?()
         }
+    }
+}
+
+/// The panel and the top row in their real size: the keyboard itself is hidden behind the settings.
+private final class HeightSample: UIView {
+    private let background = BackgroundView()
+    private let panel = QuickPanel()
+    private let keys = KeysView()
+    private var panelHeight: NSLayoutConstraint!
+    private var keysHeight: NSLayoutConstraint!
+    private var height: NSLayoutConstraint!
+
+    init() {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        layer.cornerRadius = 8
+        backgroundColor = .systemGray3
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        for view in [background, panel, keys] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+            view.leadingAnchor.constraint(equalTo: leadingAnchor).isActive = true
+            view.trailingAnchor.constraint(equalTo: trailingAnchor).isActive = true
+        }
+        panelHeight = panel.heightAnchor.constraint(equalToConstant: 0)
+        keysHeight = keys.heightAnchor.constraint(equalToConstant: 0)
+        height = heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            panelHeight, keysHeight, height,
+            background.topAnchor.constraint(equalTo: topAnchor),
+            background.bottomAnchor.constraint(equalTo: bottomAnchor),
+            panel.topAnchor.constraint(equalTo: topAnchor),
+            keys.topAnchor.constraint(equalTo: panel.bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func refresh() {
+        let options = Settings.shared, look = Look(options)
+        let row = CGFloat(options.rowHeight)
+        background.apply(look)
+        panel.show(options.quickButtons, look: look, height: CGFloat(options.panelHeight))
+        keys.look = look
+        keys.topInset = KeysView.topInset(rowHeight: row, wordSize: CGFloat(options.wordSize))
+        panelHeight.constant = options.showsQuickPanel ? CGFloat(options.panelHeight) : 0
+        keysHeight.constant = keys.topInset + row * CGFloat(keys.layout.rows.count)
+        height.constant = panelHeight.constant + keys.topInset + row
     }
 }
