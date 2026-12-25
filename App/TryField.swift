@@ -17,7 +17,10 @@ struct TryField: UIViewRepresentable {
                   let after = field.textRange(from: range.end, to: field.endOfDocument) else { return "" }
             return field.text(in: after) ?? ""
         }
-        var hasSelection: Bool { (field?.selectedRange.length ?? 0) > 0 }
+        var selectedText: String {
+            guard let field, let range = field.selectedTextRange else { return "" }
+            return field.text(in: range) ?? ""
+        }
         func insert(_ text: String) { field?.insertText(text) }
         func deleteBackward() { field?.deleteBackward() }
         func moveCursor(by characters: Int) {

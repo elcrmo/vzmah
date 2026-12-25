@@ -4,11 +4,15 @@ import Foundation
 public protocol TextTarget: AnyObject {
     var textBeforeCursor: String { get }
     var textAfterCursor: String { get }
-    var hasSelection: Bool { get }
+    var selectedText: String { get }
     func insert(_ text: String)
     func deleteBackward()
     /// Positive moves forward.
     func moveCursor(by characters: Int)
+}
+
+extension TextTarget {
+    var hasSelection: Bool { !selectedText.isEmpty }
 }
 
 public enum ShiftState: Equatable { case off, on, locked }
@@ -100,6 +104,14 @@ public final class Engine {
         } else {
             target.insert(String(character))
         }
+        state = .idle
+        finish()
+    }
+
+    /// Inserts ready text as it is: from the clipboard or a button of the user's own.
+    public func insert(_ text: String) {
+        notice = nil
+        target.insert(text)
         state = .idle
         finish()
     }

@@ -10,6 +10,8 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, held key: Key)
     /// A finger held still and then moved: whole steps since the last call.
     func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int)
+    /// Two fingers went up or down together.
+    func keysView(_ view: KeysView, swipedWithTwoFingers swipe: Swipe)
 }
 
 /// Draws the keys and turns touches into taps, swipes and holds.
@@ -27,6 +29,7 @@ final class KeysView: UIView {
     private final class Track {
         let key: Key
         let start: CGPoint
+        let began = Date()
         var current: CGPoint
         var showsAlternate = false
         /// The touch already did its job, so lifting the finger does nothing.
@@ -41,12 +44,14 @@ final class KeysView: UIView {
             self.start = start
             current = start
         }
-        var swipe: Swipe? {
-            GestureClassifier.swipe(dx: Float(current.x - start.x), dy: Float(current.y - start.y))
-        }
+        var travel: (dx: Float, dy: Float) { (Float(current.x - start.x), Float(current.y - start.y)) }
+        var swipe: Swipe? { GestureClassifier.swipe(dx: travel.dx, dy: travel.dy) }
     }
 
     private var tracks: [UITouch: Track] = [:]
+    /// Two fingers that landed almost at once: a two-finger swipe, or just fast typing.
+    /// Nothing is typed until it is clear which.
+    private var pair: (first: Track, second: Track)?
     private var lastShiftTap = Date.distantPast
 
     override init(frame: CGRect) {
@@ -67,15 +72,28 @@ final class KeysView: UIView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // Fast typing overlaps fingers: the earlier key counts as soon as the next is hit.
-        for track in tracks.values where !track.isSpent && track.swipe == nil {
-            finish(track)
-        }
+        settlePair()
+        let resting = tracks.values.filter { !$0.isSpent && $0.swipe == nil }
+        var partner = resting.count == 1 && touches.count == 1 ? resting[0] : nil
+        if let track = partner, track.isHeld || Date().timeIntervalSince(track.began) > 0.15 { partner = nil }
+        for track in resting where track !== partner { finish(track) }
+        var added: [Track] = []
         for touch in touches {
             let point = touch.location(in: self)
             let key = layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - Self.topInset) / max(rowHeight, 1)))
             let track = Track(key: key, start: point)
             tracks[touch] = track
-            startHold(track)
+            added.append(track)
+        }
+        if let partner {
+            pair = (partner, added[0])
+        } else if added.count == 2, resting.isEmpty {
+            pair = (added[0], added[1])
+        }
+        if let pair {
+            pair.first.timer?.invalidate()
+        } else {
+            added.forEach(startHold)
         }
         setNeedsDisplay()
     }
@@ -85,29 +103,50 @@ final class KeysView: UIView {
             guard let track = tracks[touch], !track.isSpent else { continue }
             let before = track.swipe
             track.current = touch.location(in: self)
+            if pair != nil { continue }
             if track.isHeld {
                 moveCursor(track)
                 continue
             }
             if track.swipe != before, !track.showsAlternate {
-                track.timer?.invalidate()
-                if track.swipe == .left, track.key.kind != .space {
-                    // Keep holding after a swipe left to go on deleting.
-                    repeatAction(track, after: 0.5, every: 0.25) { [weak self] in
-                        guard let self else { return }
-                        self.delegate?.keysView(self, swiped: .left, from: track.key)
-                    }
-                }
-                if track.swipe == .up, case .character(let c) = track.key.kind {
-                    // Keep holding after a swipe up to repeat the character.
-                    repeatAction(track, after: 0.45, every: 0.09) { [weak self] in
-                        guard let self else { return }
-                        self.delegate?.keysView(self, picked: c)
-                    }
-                }
-                setNeedsDisplay()
+                startSwipeHold(track)
             }
         }
+        if let (first, second) = pair,
+           let swipe = GestureClassifier.pairSwipe(first.travel, second.travel) {
+            pair = nil
+            first.isSpent = true
+            second.isSpent = true
+            setNeedsDisplay()
+            delegate?.keysView(self, swipedWithTwoFingers: swipe)
+        }
+    }
+
+    private func startSwipeHold(_ track: Track) {
+        track.timer?.invalidate()
+        if track.swipe == .left, track.key.kind != .space {
+            // Keep holding after a swipe left to go on deleting.
+            repeatAction(track, after: 0.5, every: 0.25) { [weak self] in
+                guard let self else { return }
+                self.delegate?.keysView(self, swiped: .left, from: track.key)
+            }
+        }
+        if track.swipe == .up, case .character(let c) = track.key.kind {
+            // Keep holding after a swipe up to repeat the character.
+            repeatAction(track, after: 0.45, every: 0.09) { [weak self] in
+                guard let self else { return }
+                self.delegate?.keysView(self, picked: c)
+            }
+        }
+        setNeedsDisplay()
+    }
+
+    /// The two fingers were fast typing after all: the first key counts now, the second goes on.
+    private func settlePair() {
+        guard let (first, second) = pair else { return }
+        pair = nil
+        finish(first)
+        if second.swipe == nil { startHold(second) } else { startSwipeHold(second) }
     }
 
     private func moveCursor(_ track: Track) {
@@ -134,20 +173,22 @@ final class KeysView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches {
-            guard let track = tracks.removeValue(forKey: touch) else { continue }
-            track.current = touch.location(in: self)
+        for touch in touches { tracks[touch]?.current = touch.location(in: self) }
+        settlePair()
+        for track in touches.compactMap({ tracks.removeValue(forKey: $0) }).sorted(by: { $0.began < $1.began }) {
             finish(track)
         }
         setNeedsDisplay()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pair = nil
         for touch in touches { tracks.removeValue(forKey: touch)?.timer?.invalidate() }
         setNeedsDisplay()
     }
 
     func cancelTouches() {
+        pair = nil
         tracks.values.forEach { $0.timer?.invalidate() }
         tracks.removeAll()
         setNeedsDisplay()

@@ -147,7 +147,7 @@ final class EngineTests: XCTestCase {
     func testSelectionIsReplaced() {
         let e = makeEngine(field)
         field.textBeforeCursor = "мир "
-        field.hasSelection = true
+        field.selectedText = "x"
         e.type("я")
         XCTAssertEqual(field.textBeforeCursor, "мир Я".replacingOccurrences(of: "Я", with: e.shift == .off ? "Я" : "я"))
     }

@@ -5,9 +5,9 @@ import XCTest
 final class FakeField: TextTarget {
     var textBeforeCursor: String
     var textAfterCursor = ""
-    var hasSelection = false
+    var selectedText = ""
     init(_ text: String = "") { textBeforeCursor = text }
-    func insert(_ text: String) { textBeforeCursor += text; hasSelection = false }
+    func insert(_ text: String) { textBeforeCursor += text; selectedText = "" }
     func moveCursor(by characters: Int) {
         for _ in 0 ..< abs(characters) {
             if characters < 0, let c = textBeforeCursor.popLast() { textAfterCursor.insert(c, at: textAfterCursor.startIndex) }
@@ -15,7 +15,7 @@ final class FakeField: TextTarget {
         }
     }
     func deleteBackward() {
-        if hasSelection { hasSelection = false } else if !textBeforeCursor.isEmpty { textBeforeCursor.removeLast() }
+        if !selectedText.isEmpty { selectedText = "" } else if !textBeforeCursor.isEmpty { textBeforeCursor.removeLast() }
     }
 }
 

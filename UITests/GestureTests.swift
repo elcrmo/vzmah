@@ -124,4 +124,26 @@ final class GestureTests: XCTestCase {
         swipe(from: point(0.5, 2), dx: 0, dy: -70, hold: 1.2)
         XCTAssertGreaterThan(text.count, before + 2)
     }
+
+    func testQuickPanel() {
+        type("дом")
+        app.buttons["Своя кнопка"].tap()
+        XCTAssertTrue(app.buttons["envelope"].waitForExistence(timeout: 5))
+        saveScreenshot("button-maker")
+        app.buttons["envelope"].tap()
+        swipe(from: middle, dx: 90, dy: 0)
+        app.buttons["Дом"].tap()
+        XCTAssertEqual(text, "Дом Дом")
+        saveScreenshot("panel")
+        app.buttons["Курсор в начало"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["Дом"].tap()
+        XCTAssertEqual(text, "ДомДом Дом")
+        // A swipe that starts on a button turns to the digits.
+        app.buttons["Вырезать"].swipeLeft()
+        Thread.sleep(forTimeInterval: 1)
+        saveScreenshot("panel-digits")
+        app.buttons["7"].tap()
+        XCTAssertEqual(text, "Дом7Дом Дом")
+    }
 }

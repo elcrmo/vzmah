@@ -47,4 +47,12 @@ final class LayoutAndGestureTests: XCTestCase {
         XCTAssertEqual(GestureClassifier.swipe(dx: 5, dy: -50), .up)
         XCTAssertEqual(GestureClassifier.swipe(dx: 5, dy: 50), .down)
     }
+
+    func testTwoFingerSwipes() {
+        XCTAssertEqual(GestureClassifier.pairSwipe((3, -40), (-5, -30)), .up)
+        XCTAssertEqual(GestureClassifier.pairSwipe((3, 40), (-5, 30)), .down)
+        XCTAssertNil(GestureClassifier.pairSwipe((3, 40), (0, 4)), "one finger rests")
+        XCTAssertNil(GestureClassifier.pairSwipe((3, 40), (0, -40)), "opposite ways")
+        XCTAssertNil(GestureClassifier.pairSwipe((50, 40), (50, 40)), "sideways")
+    }
 }

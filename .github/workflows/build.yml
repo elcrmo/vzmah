@@ -23,7 +23,6 @@ jobs:
 
   # The Intel runners start at once; the Apple silicon ones often wait 15 minutes and fail.
   ipa:
-    if: "!contains(github.event.head_commit.message, '[keyboard]')"
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
@@ -44,21 +43,21 @@ jobs:
           scripts/ensure_release.sh "$TAG"
           gh release upload "$TAG" Refleksy.ipa
 
-  # Slow (about 25 minutes), so only on request: put [simulator] in the commit message.
-  # [keyboard] only opens the keyboard in a normal field and builds no IPA.
+  # Slow (over 30 minutes), so only on request: put [simulator] in the commit message,
+  # or [simulator testName] for one test.
   simulator:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[simulator]') || contains(github.event.head_commit.message, '[keyboard]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[simulator')
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: scripts/generate_project.sh
       - run: scripts/ensure_release.sh "$TAG"
       - run: scripts/simulator_check.sh
         env:
-          SYSTEM_ONLY: ${{ contains(github.event.head_commit.message, '[keyboard]') }}
+          MESSAGE: ${{ github.event.head_commit.message }}
       - name: Publish the results
         if: always()
         run: |
           cp /tmp/refleksy-*.png . || true
-          for file in *.png test.log; do [ -f "$file" ] && gh release upload "$TAG" "$file"; done
+          for file in *.png test.log; do if [ -f "$file" ]; then gh release upload "$TAG" "$file"; fi; done

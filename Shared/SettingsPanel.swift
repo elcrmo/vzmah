@@ -9,6 +9,7 @@ final class SettingsPanel: UIView {
 
     private let options = Settings.shared
     private let stack = UIStackView()
+    private let buttonList = UIStackView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -64,9 +65,19 @@ final class SettingsPanel: UIView {
         stack.addArrangedSubview(themes)
 
         addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
+        addSwitch("Панель над клавишами", options.showsQuickPanel) { $0.showsQuickPanel = $1 }
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
         addSwitch("Свайп вверх листает вперёд", options.invertsSwipes) { $0.invertsSwipes = $1 }
+
+        let caption = UILabel()
+        caption.text = "Кнопки на панели"
+        caption.font = .boldSystemFont(ofSize: 16)
+        stack.addArrangedSubview(caption)
+        buttonList.axis = .vertical
+        buttonList.spacing = 8
+        stack.addArrangedSubview(buttonList)
+        listButtons()
 
         let forget = UIButton(type: .system)
         forget.setTitle("Забыть выученные слова", for: .normal)
@@ -78,6 +89,57 @@ final class SettingsPanel: UIView {
             forget?.isEnabled = false
         }, for: .touchUpInside)
         stack.addArrangedSubview(forget)
+    }
+
+    private func listButtons() {
+        buttonList.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let buttons = options.quickButtons
+        for (index, item) in buttons.enumerated() {
+            let up = iconButton("chevron.up", "Выше: \(item.title)") { $0.swapAt(index, index - 1) }
+            up.isEnabled = index > 0
+            let last: UIView
+            if item.action == .text {
+                let remove = iconButton("trash", "Удалить: \(item.title)") { $0.remove(at: index) }
+                remove.tintColor = .systemRed
+                last = remove
+            } else {
+                let toggle = UISwitch()
+                toggle.isOn = !item.isHidden
+                toggle.addAction(UIAction { [weak self, weak toggle] _ in
+                    self?.changeButtons { $0[index].isHidden = toggle?.isOn == false }
+                }, for: .valueChanged)
+                last = toggle
+            }
+            let icon = UIImageView(image: UIImage(systemName: item.symbol))
+            icon.tintColor = .label
+            icon.contentMode = .center
+            icon.widthAnchor.constraint(equalToConstant: 28).isActive = true
+            let controls = UIStackView(arrangedSubviews: [up, last])
+            controls.alignment = .center
+            controls.spacing = 14
+            let line = UIStackView(arrangedSubviews: [icon, row(item.title, controls)])
+            line.spacing = 8
+            buttonList.addArrangedSubview(line)
+        }
+    }
+
+    private func iconButton(_ symbol: String, _ label: String, change: @escaping (inout [QuickButton]) -> Void) -> UIButton {
+        let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
+            self?.changeButtons(change)
+            self?.listButtons()
+        })
+        button.setImage(UIImage(systemName: symbol), for: .normal)
+        button.accessibilityLabel = label
+        button.widthAnchor.constraint(equalToConstant: 36).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 32).isActive = true
+        return button
+    }
+
+    private func changeButtons(_ change: (inout [QuickButton]) -> Void) {
+        var buttons = options.quickButtons
+        change(&buttons)
+        options.quickButtons = buttons
+        onChange?()
     }
 
     private func addSwitch(_ title: String, _ value: Bool, _ apply: @escaping (Settings, Bool) -> Void) {

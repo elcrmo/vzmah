@@ -52,7 +52,7 @@ targets:
             IsASCIICapable: true
             PrefersRightToLeft: false
             PrimaryLanguage: ru-RU
-            RequestsOpenAccess: false
+            RequestsOpenAccess: true
     dependencies:
       - package: RefleksyCore
   RefleksyUITests:

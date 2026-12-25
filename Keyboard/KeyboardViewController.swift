@@ -7,7 +7,7 @@ final class ProxyTarget: TextTarget {
 
     var textBeforeCursor: String { controller.textDocumentProxy.documentContextBeforeInput ?? "" }
     var textAfterCursor: String { controller.textDocumentProxy.documentContextAfterInput ?? "" }
-    var hasSelection: Bool { !(controller.textDocumentProxy.selectedText ?? "").isEmpty }
+    var selectedText: String { controller.textDocumentProxy.selectedText ?? "" }
     func insert(_ text: String) { controller.textDocumentProxy.insertText(text) }
     func deleteBackward() { controller.textDocumentProxy.deleteBackward() }
     func moveCursor(by characters: Int) {
@@ -24,6 +24,7 @@ final class KeyboardViewController: UIInputViewController {
         target = ProxyTarget(self)
         keyboard = KeyboardRootView(target: target)
         keyboard.onGlobe = { [weak self] in self?.advanceToNextInputMode() }
+        keyboard.hasFullAccess = { [weak self] in self?.hasFullAccess ?? false }
         keyboard.onDismiss = { [weak self] in self?.dismissKeyboard() }
         // The controller keeps its own input view: replacing it leaves the keyboard blank.
         view.addSubview(keyboard)

@@ -12,7 +12,7 @@ final class Settings {
     private init() {
         store.register(defaults: [
             "rowHeight": 54, "theme": Theme.all[0].name, "autocorrects": true,
-            "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "language": Language.russian.rawValue,
+            "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
     }
 
@@ -39,6 +39,17 @@ final class Settings {
     var showsBottomRow: Bool {
         get { store.bool(forKey: "showsBottomRow") }
         set { store.set(newValue, forKey: "showsBottomRow") }
+    }
+    var showsQuickPanel: Bool {
+        get { store.bool(forKey: "showsQuickPanel") }
+        set { store.set(newValue, forKey: "showsQuickPanel") }
+    }
+    var quickButtons: [QuickButton] {
+        get {
+            let saved = store.data(forKey: "quickButtons").flatMap { try? JSONDecoder().decode([QuickButton].self, from: $0) }
+            return QuickButton.merged(saved ?? [])
+        }
+        set { store.set(try? JSONEncoder().encode(newValue), forKey: "quickButtons") }
     }
     var language: Language {
         get { Language(rawValue: store.string(forKey: "language") ?? "") ?? .russian }

@@ -25,18 +25,26 @@ struct FieldTraits: Equatable {
 final class KeyboardRootView: UIInputView {
     var onGlobe: (() -> Void)?
     var onDismiss: (() -> Void)?
+    /// Whether the clipboard may be used. The app itself always may.
+    var hasFullAccess: () -> Bool = { true }
     var showsGlobe = false { didSet { if showsGlobe != oldValue { rebuildLayout() } } }
     var traits = FieldTraits() { didSet { if traits != oldValue { applyOptions() } } }
 
     private let engine: Engine
+    private let target: TextTarget
     private let options = Settings.shared
     private let keys = KeysView()
     private let words = WordsView()
-    private var panel: SettingsPanel?
+    private let quickPanel = QuickPanel()
+    /// Settings or the button maker, over everything else.
+    private var overlay: UIView?
     private var page = KeyboardPage.letters
     private var height: NSLayoutConstraint!
+    private var quickHeight: NSLayoutConstraint!
     /// The field reports our own edits back to us half way through; those are ignored.
     private var isEditing = false
+    /// Counts edits, so that a cursor on its way to the start or end stops when typing goes on.
+    private var editCount = 0
     /// Shown in place of the words until the next key.
     private var message: String?
 
@@ -46,6 +54,7 @@ final class KeyboardRootView: UIInputView {
         for language in Language.allCases {
             personal[language] = PersonalWords(url: folder?.appendingPathComponent("words-\(language.rawValue).json"))
         }
+        self.target = target
         engine = Engine(target: target, language: Settings.shared.language, personal: personal)
         super.init(frame: CGRect(x: 0, y: 0, width: 390, height: 260), inputViewStyle: .keyboard)
         allowsSelfSizing = true
@@ -59,25 +68,39 @@ final class KeyboardRootView: UIInputView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func buildViews() {
-        for view in [keys, words] {
+        for view in [quickPanel, keys, words] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         height = heightAnchor.constraint(equalToConstant: 260)
         height.priority = UILayoutPriority(999)
+        quickHeight = quickPanel.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             height,
+            quickHeight,
+            quickPanel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            quickPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            quickPanel.topAnchor.constraint(equalTo: topAnchor),
             words.leadingAnchor.constraint(equalTo: leadingAnchor),
             words.trailingAnchor.constraint(equalTo: trailingAnchor),
-            words.topAnchor.constraint(equalTo: topAnchor),
+            words.topAnchor.constraint(equalTo: keys.topAnchor),
             words.heightAnchor.constraint(equalToConstant: WordsView.height),
             keys.leadingAnchor.constraint(equalTo: leadingAnchor),
             keys.trailingAnchor.constraint(equalTo: trailingAnchor),
-            keys.topAnchor.constraint(equalTo: topAnchor),
+            keys.topAnchor.constraint(equalTo: quickPanel.bottomAnchor),
             keys.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         keys.delegate = self
+        quickPanel.onButton = { [weak self] in self?.perform($0) }
+        quickPanel.onAdd = { [weak self] in self?.addQuickButton() }
+        quickPanel.onDigit = { [weak self] digit in self?.edit { $0.type(digit) } }
+        let hide = UISwipeGestureRecognizer(target: self, action: #selector(hideQuickPanel))
+        hide.direction = .down
+        hide.numberOfTouchesRequired = 2
+        quickPanel.addGestureRecognizer(hide)
     }
+
+    @objc private func hideQuickPanel() { setQuickPanel(shown: false) }
 
     private func loadDictionaries() {
         // The current language first, so that it is ready sooner.
@@ -106,6 +129,7 @@ final class KeyboardRootView: UIInputView {
 
     private func edit(_ action: (Engine) -> Void) {
         isEditing = true
+        editCount += 1
         message = nil
         action(engine)
         isEditing = false
@@ -123,6 +147,7 @@ final class KeyboardRootView: UIInputView {
         engine.optionsChanged()
         words.apply(options.theme)
         keys.theme = options.theme
+        quickPanel.show(options.quickButtons, theme: options.theme)
         backgroundColor = options.theme.bands[options.showsBottomRow ? 3 : 2]
         updateHeight()
         refresh()
@@ -139,9 +164,10 @@ final class KeyboardRootView: UIInputView {
     private func updateHeight() {
         let isLandscape = traitCollection.verticalSizeClass == .compact
         let row = isLandscape ? min(CGFloat(options.rowHeight), 38) : CGFloat(options.rowHeight)
-        let keysHeight = KeysView.topInset + row * (options.showsBottomRow ? 4 : 3)
+        quickHeight.constant = options.showsQuickPanel ? QuickPanel.height : 0
+        let fullHeight = quickHeight.constant + KeysView.topInset + row * (options.showsBottomRow ? 4 : 3)
         // Settings need room even when the keyboard itself is low.
-        height.constant = panel == nil ? keysHeight : max(keysHeight, isLandscape ? 160 : 260)
+        height.constant = overlay == nil ? fullHeight : max(fullHeight, isLandscape ? 160 : 260)
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -154,35 +180,113 @@ final class KeyboardRootView: UIInputView {
         rebuildLayout()
     }
 
-    private func showSettings() {
-        guard panel == nil else { return }
+    // MARK: Screens over the keys
+
+    private func present(_ view: UIView) {
+        guard overlay == nil else { return }
         keys.cancelTouches()
-        let panel = SettingsPanel()
-        panel.translatesAutoresizingMaskIntoConstraints = false
-        panel.onChange = { [weak self] in
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            view.topAnchor.constraint(equalTo: topAnchor),
+            view.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        overlay = view
+        updateHeight()
+    }
+
+    private func dismissOverlay(message: String? = nil) {
+        overlay?.removeFromSuperview()
+        overlay = nil
+        page = .letters
+        rebuildLayout()
+        updateHeight()
+        self.message = message
+        refresh()
+    }
+
+    private func showSettings() {
+        let settings = SettingsPanel()
+        settings.onChange = { [weak self] in
             self?.applyOptions()
             self?.rebuildLayout()
         }
-        panel.onForgetWords = { [weak self] in self?.engine.personal.values.forEach { $0.removeAll() } }
-        panel.onClose = { [weak self] in
+        settings.onForgetWords = { [weak self] in self?.engine.personal.values.forEach { $0.removeAll() } }
+        settings.onClose = { [weak self] in
             guard let self else { return }
-            self.panel?.removeFromSuperview()
-            self.panel = nil
-            self.page = .letters
-            self.rebuildLayout()
-            self.updateHeight()
-            if !self.options.showsBottomRow { self.message = "Символы: свайп вправо на shift" }
-            self.refresh()
+            self.dismissOverlay(message: self.options.showsBottomRow ? nil : "Символы: свайп вправо на shift")
         }
-        addSubview(panel)
-        NSLayoutConstraint.activate([
-            panel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            panel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            panel.topAnchor.constraint(equalTo: topAnchor),
-            panel.bottomAnchor.constraint(equalTo: bottomAnchor),
-        ])
-        self.panel = panel
+        present(settings)
+    }
+
+    // MARK: Panel above the keys
+
+    private func setQuickPanel(shown: Bool) {
+        guard options.showsQuickPanel != shown else { return }
+        options.showsQuickPanel = shown
         updateHeight()
+    }
+
+    private func addQuickButton() {
+        let text = QuickButton.draftText(in: target)
+        guard !text.isEmpty else { return say("Сначала напиши текст кнопки, потом «+»") }
+        let maker = ButtonMaker(text: text)
+        maker.onDone = { [weak self] button in
+            guard let self else { return }
+            if let button {
+                self.options.quickButtons.insert(button, at: 0)
+                self.applyOptions()
+            }
+            self.dismissOverlay(message: button == nil ? nil : "Кнопка добавлена на панель")
+        }
+        present(maker)
+    }
+
+    private func perform(_ button: QuickButton) {
+        switch button.action {
+        case .text: edit { $0.insert(button.text) }
+        case .settings: showSettings()
+        case .hideKeyboard: onDismiss?()
+        case .cursorStart: walkCursor(by: -10_000)
+        case .cursorEnd: walkCursor(by: 10_000)
+        case .copy, .cut, .paste:
+            guard hasFullAccess() else { return say("Нужен «Полный доступ» в настройках iPhone") }
+            useClipboard(button.action)
+        }
+    }
+
+    private func useClipboard(_ action: QuickButton.Action) {
+        if action == .paste {
+            guard let text = UIPasteboard.general.string, !text.isEmpty else { return say("В буфере нет текста") }
+            return edit { $0.insert(text) }
+        }
+        let text = target.selectedText
+        guard !text.isEmpty else { return say("Сначала выдели текст") }
+        UIPasteboard.general.string = text
+        if action == .cut { edit { $0.backspace() } }
+        say(action == .cut ? "Вырезано" : "Скопировано")
+    }
+
+    /// The field shows the keyboard only the text near the cursor, so a long way takes several steps.
+    private func walkCursor(by distance: Int, stuck: Int = 0, stepsLeft: Int = 300) {
+        let before = target.textBeforeCursor, after = target.textAfterCursor
+        edit { $0.moveCursor(by: distance) }
+        let edits = editCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
+            guard let self, stepsLeft > 0, self.editCount == edits else { return }
+            let hasMoved = self.target.textBeforeCursor != before || self.target.textAfterCursor != after
+            // Blank lines look alike, so one step without a change is not the end yet.
+            if hasMoved || stuck < 3 {
+                self.walkCursor(by: distance, stuck: hasMoved ? 0 : stuck + 1, stepsLeft: stepsLeft - 1)
+            }
+        }
+    }
+
+    private func say(_ text: String) {
+        message = text
+        refresh()
     }
 }
 
@@ -242,6 +346,8 @@ extension KeyboardRootView: KeysViewDelegate {
             if columns != 0 { engine.moveCursor(by: columns) }
         }
     }
+
+    func keysView(_ view: KeysView, swipedWithTwoFingers swipe: Swipe) { setQuickPanel(shown: swipe == .up) }
 
     private func switchLanguage() {
         edit { $0.switchLanguage() }

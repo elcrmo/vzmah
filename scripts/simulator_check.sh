@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds for a simulator, shows Refleksy as the system keyboard in a normal text
-# field (system.png), then runs the gesture tests unless SYSTEM_ONLY=true.
+# field (system.png), then runs the gesture tests.
+# With [simulator testName] in MESSAGE only that test runs; "none" runs no tests.
 set -u
 bundle=app.refleksy.keyboard
 runtime=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -n 1)
@@ -26,10 +27,11 @@ xcrun simctl io "$device" screenshot system.png
 for report in ~/Library/Logs/DiagnosticReports/RefleksyKeyboard*; do
   [ -f "$report" ] && echo "crash: $report" && head -c 6000 "$report"
 done
-[ "${SYSTEM_ONLY:-}" = true ] && exit 0
+only=$(grep -oE '\[simulator [A-Za-z]+\]' <<< "${MESSAGE:-}" | tr -d '[]' | cut -d' ' -f2)
+[ "$only" = none ] && exit 0
 xcodebuild -project Refleksy.xcodeproj -scheme Refleksy -configuration Release \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build \
-  test-without-building > test.log 2>&1
+  ${only:+-only-testing:RefleksyUITests/GestureTests/$only} test-without-building > test.log 2>&1
 result=$?
 grep -E "error:|Test Case .*(passed|failed)|Executed" test.log | cut -c1-400
 exit $result
