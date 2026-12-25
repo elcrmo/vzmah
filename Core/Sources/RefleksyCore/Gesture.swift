@@ -13,11 +13,11 @@ public enum GestureClassifier {
         return dy > 0 ? .down : .up
     }
 
-    /// Two fingers moving up or down together. Nil for anything else.
+    /// Two fingers moving the same way together. Nil for anything else.
     public static func pairSwipe(_ first: (dx: Float, dy: Float), _ second: (dx: Float, dy: Float),
                                  threshold: Float = usualLength) -> Swipe? {
-        guard abs(first.dy) > abs(first.dx), abs(second.dy) > abs(second.dx),
-              min(abs(first.dy), abs(second.dy)) >= threshold, (first.dy > 0) == (second.dy > 0) else { return nil }
-        return first.dy > 0 ? .down : .up
+        guard let one = swipe(dx: first.dx, dy: first.dy, threshold: threshold),
+              one == swipe(dx: second.dx, dy: second.dy, threshold: threshold) else { return nil }
+        return one
     }
 }

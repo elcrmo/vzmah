@@ -32,6 +32,7 @@ final class SettingsPanel: ListPanel {
         stack.addArrangedSubview(sample)
         sample.refresh()
         addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
+        addGliding()
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
         addSlider("Длина свайпа", Settings.swipeLengths, options.swipeLength) { $0.swipeLength = $1 }
@@ -56,6 +57,27 @@ final class SettingsPanel: ListPanel {
             forget?.isEnabled = false
         }, for: .touchUpInside)
         stack.addArrangedSubview(forget)
+    }
+
+    private func addGliding() {
+        let toggle = UISwitch()
+        toggle.isOn = options.glides
+        toggle.addAction(UIAction { [weak self, weak toggle] _ in
+            guard let self, let toggle else { return }
+            self.options.glides = toggle.isOn
+            self.onChange?()
+        }, for: .valueChanged)
+        stack.addArrangedSubview(row("Ввод, не отрывая пальца", toggle))
+
+        let sides = UISegmentedControl(items: ["Слева", "Нет", "Справа"])
+        sides.selectedSegmentIndex = Settings.Side.allCases.firstIndex(of: options.side) ?? 1
+        sides.addAction(UIAction { [weak self, weak sides, weak toggle] _ in
+            guard let self, let sides else { return }
+            self.options.side = Settings.Side.allCases[sides.selectedSegmentIndex]
+            toggle?.setOn(self.options.glides, animated: true)
+            self.onChange?()
+        }, for: .valueChanged)
+        stack.addArrangedSubview(row("Одной рукой", sides))
     }
 
     private func listButtons() {

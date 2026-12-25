@@ -54,7 +54,7 @@ jobs:
       matrix:
         tests:
           - testWordGestures testHolds testPreviousWordAndQuickSymbols
-          - testShiftAndBackspaceGestures testHoldingShiftTogglesAutocorrection
+          - testShiftAndBackspaceGestures testHoldingShiftTogglesGliding testOneHand
           - testQuickPanel testWithoutBottomRow
           - testAppearance testBackup
           - testEmojiAndShortcuts testGlassAndPhoto

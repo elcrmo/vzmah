@@ -15,11 +15,14 @@ final class Settings {
     static let swipeLengths: ClosedRange<Float> = 16 ... 70
     static let percent: ClosedRange<Float> = 0 ... 100
 
+    /// Where the keyboard stands: narrow at one side for typing with one hand.
+    enum Side: String, CaseIterable { case left, both, right }
+
     private init() {
         Backup.restoreIfNeeded(into: store)
         store.register(defaults: [
             "rowHeight": 54, "letterSize": 23, "wordSize": 11, "letterWeight": 3, "wordWeight": 3, "autocorrects": true,
-            "panelHeight": 30, "swipeLength": GestureClassifier.usualLength, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
+            "panelHeight": 30, "glides": false, "glidesAtSide": true, "swipeLength": GestureClassifier.usualLength, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
             "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
     }
@@ -130,6 +133,15 @@ final class Settings {
     var swipeLength: Float {
         get { clamp("swipeLength", Self.swipeLengths) }
         set { store.set(newValue, forKey: "swipeLength") }
+    }
+    var side: Side {
+        get { Side(rawValue: store.string(forKey: "side") ?? "") ?? .both }
+        set { store.set(newValue.rawValue, forKey: "side") }
+    }
+    /// Whether words are drawn without lifting the finger. One hand and two have a choice each.
+    var glides: Bool {
+        get { store.bool(forKey: side == .both ? "glides" : "glidesAtSide") }
+        set { store.set(newValue, forKey: side == .both ? "glides" : "glidesAtSide") }
     }
     var showsBottomRow: Bool {
         get { store.bool(forKey: "showsBottomRow") }

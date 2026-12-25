@@ -40,3 +40,38 @@ func makeEngine(_ field: FakeField, _ language: Language = .russian) -> Engine {
 extension Engine {
     func typeWord(_ word: String) { word.forEach { type($0) } }
 }
+
+extension Fixtures {
+    /// Random numbers that come out the same every time.
+    struct Dice {
+        var state: UInt64
+        init(seed: UInt64) { state = seed }
+        mutating func unit() -> Float {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Float(state >> 40) / Float(1 << 24)
+        }
+        mutating func normal() -> Float {
+            sqrt(-2 * log(max(unit(), 1e-6))) * cos(2 * .pi * unit())
+        }
+    }
+
+    /// The way a finger might take: it misses every letter a little and cuts the corners.
+    static func way(over word: String, _ language: Language, noise: Float, _ dice: inout Dice) -> [KeyPoint] {
+        let centres = Layout.centres(for: language)
+        let goals = word.compactMap { centres[$0] }.map {
+            KeyPoint(x: $0.x + dice.normal() * noise, y: $0.y + dice.normal() * noise)
+        }
+        var way = [goals[0]]
+        for (a, b) in zip(goals, goals.dropFirst()) {
+            let steps = max(Int(hypot(a.x - b.x, a.y - b.y) / 0.25), 1)
+            for i in 1 ... steps {
+                let part = Float(i) / Float(steps)
+                way.append(KeyPoint(x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part))
+            }
+        }
+        return way.indices.map { i in
+            let reach = min(2, i, way.count - 1 - i), near = way[i - reach ... i + reach]
+            return KeyPoint(x: near.reduce(0) { $0 + $1.x } / Float(near.count), y: near.reduce(0) { $0 + $1.y } / Float(near.count))
+        }
+    }
+}

@@ -43,6 +43,8 @@ public final class Engine {
         var trailing: String
         /// The text before the word, to know the place again later.
         var place = ""
+        /// Written without lifting the finger. The space after it comes with whatever is next.
+        var isGlided = false
         var word: String { options[selected] }
     }
 
@@ -56,6 +58,7 @@ public final class Engine {
 
     static let punctuation = [".", ",", "?", "!", ":", ";", "…", " —"]
     private static let attached: Set<Character> = [".", ",", "?", "!", ":", ";", "…", ")", "]", "}", "»"]
+    private static let opening: Set<Character> = ["(", "[", "{", "«"]
     private static let closing: Set<Character> = [")", "]", "}", "»"]
     private static let sentenceEnds: Set<Character> = [".", "!", "?", "…"]
 
@@ -74,6 +77,7 @@ public final class Engine {
 
     private let target: TextTarget
     private var correctors: [Language: Corrector] = [:]
+    private var decoders: [Language: GlideDecoder] = [:]
     public let personal: [Language: PersonalWords]
     private var state: State = .idle
     /// The latest commits, so that erasing back to a word brings its choices back.
@@ -98,6 +102,7 @@ public final class Engine {
 
     public func install(_ lexicon: Lexicon) {
         correctors[lexicon.language] = Corrector(lexicon: lexicon)
+        decoders[lexicon.language] = GlideDecoder(lexicon: lexicon)
         refreshBar()
     }
 
@@ -106,6 +111,7 @@ public final class Engine {
     public func type(_ character: Character, at point: KeyPoint? = nil) {
         notice = nil
         let isLetter = language.owns(character) || (character == "'" && isComposing)
+        if isLetter || character.isNumber || character.isLetter || Self.opening.contains(character) { leaveGlidedWord() }
         guard isLetter else { return typeSymbol(character) }
         let shown = shift == .off ? character : Character(character.uppercased())
         var taps: [Tap] = []
@@ -125,6 +131,47 @@ public final class Engine {
         state = .composing(taps)
         finish()
         if preparesCorrections { prepareCorrection(of: taps) }
+    }
+
+    /// A word drawn over the letters without lifting the finger.
+    public func glide(along way: [KeyPoint]) {
+        notice = nil
+        guard let decoder = decoders[language] else { return }
+        let found = decoder.words(along: way, personal: personal[language]?.words ?? [:])
+        guard !found.isEmpty else { return }
+        if !target.hasSelection {
+            if case .composing(let taps) = state { commit(taps, trailing: " ") } else { leaveGlidedWord() }
+            if let last = target.textBeforeCursor.last, last.isLetter || last.isNumber || last == "—" || Self.attached.contains(last) {
+                target.insert(" ")
+            }
+        }
+        if shift == .off { updateShift() }
+        var options: [String] = []
+        for word in found {
+            let lower = matchCase(of: "", word), upper = lower.prefix(1).uppercased() + lower.dropFirst()
+            let shown = shift == .locked ? word.uppercased() : shift == .on ? upper : lower
+            if !options.contains(shown) { options.append(shown) }
+        }
+        let place = String(target.textBeforeCursor.suffix(20))
+        target.insert(options[0])
+        personal[language]?.noteUse(options[0])
+        let commit = Committed(typed: options[0].map { Tap($0) }, options: options, selected: 0, trailing: "",
+                               place: place, isGlided: true)
+        state = .committed(commit)
+        history = history.suffix(30) + [commit]
+        finish()
+    }
+
+    /// Writes the space that a drawn word is still waiting for. False if there is none to write.
+    @discardableResult
+    private func leaveGlidedWord() -> Bool {
+        guard case .committed(var commit) = state, commit.isGlided, commit.trailing.isEmpty, !target.hasSelection,
+              target.textBeforeCursor.hasSuffix(commit.word) else { return false }
+        target.insert(" ")
+        commit.trailing = " "
+        state = .committed(commit)
+        if shift != .on { updateShift() }
+        return true
     }
 
     private func prepareCorrection(of taps: [Tap]) {
@@ -165,6 +212,7 @@ public final class Engine {
     /// Inserts ready text as it is: from the clipboard or a button of the user's own.
     public func insert(_ text: String) {
         notice = nil
+        if text.first.map({ $0.isLetter || $0.isNumber }) == true { leaveGlidedWord() }
         target.insert(text)
         state = .idle
         finish()
@@ -173,6 +221,7 @@ public final class Engine {
     /// Swipe right, or a tap on the space bar.
     public func space() {
         notice = nil
+        if leaveGlidedWord() { return finish() }
         if case .composing(let taps) = state, !target.hasSelection {
             commit(taps, trailing: " ")
             finish()
@@ -211,6 +260,8 @@ public final class Engine {
             state = .idle
             return finish()
         }
+        // A drawn word goes the way it came: at once.
+        if case .committed(let commit) = state, commit.isGlided, commit.trailing.isEmpty { return deleteWord() }
         let remaining = target.textBeforeCursor.dropLast()
         target.deleteBackward()
         if case .composing(let taps) = state, taps.count > 1 {
@@ -500,7 +551,8 @@ public final class Engine {
         switch state {
         case .committed(let commit):
             let next = commit.selected + direction
-            if next < 0 { toggleLearned(commit.word) } else { select(next, followedBy: tail) }
+            // Drawn words come from the dictionary, so there is nothing to teach.
+            if next < 0 { if !commit.isGlided { toggleLearned(commit.word) } } else { select(next, followedBy: tail) }
         case .punctuation(let index, _):
             let count = Self.punctuation.count
             select((index + direction + count) % count, followedBy: tail)

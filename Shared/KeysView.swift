@@ -10,7 +10,9 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, held key: Key)
     /// A finger held still and then moved: whole steps since the last call.
     func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int)
-    /// Two fingers went up or down together.
+    /// A finger went over the letters without a break.
+    func keysView(_ view: KeysView, glidedAlong way: [KeyPoint])
+    /// Two fingers went the same way together.
     func keysView(_ view: KeysView, swipedWithTwoFingers swipe: Swipe)
 }
 
@@ -29,6 +31,14 @@ final class KeysView: UIView {
         didSet {
             guard language != oldValue else { return }
             setNeedsDisplay()
+            announceLanguage()
+        }
+    }
+    /// Whether a finger moving over the letters draws a word instead of making a swipe.
+    var glides = false {
+        didSet {
+            guard glides != oldValue else { return }
+            cancelTouches()
             announceLanguage()
         }
     }
@@ -63,14 +73,21 @@ final class KeysView: UIView {
         /// Where the last cursor step was counted from.
         var cursorOrigin: CGPoint?
         private let swipeLength: Float
-        init(key: Key, start: CGPoint, swipeLength: Float) {
+        /// Everywhere the finger has been.
+        var way: [CGPoint]
+        /// The finger may draw a word, so it never makes a swipe.
+        let canGlide: Bool
+        var isGliding = false
+        init(key: Key, start: CGPoint, swipeLength: Float, canGlide: Bool) {
+            self.canGlide = canGlide
+            way = [start]
             self.key = key
             self.swipeLength = swipeLength
             self.start = start
             current = start
         }
         var travel: (dx: Float, dy: Float) { (Float(current.x - start.x), Float(current.y - start.y)) }
-        var swipe: Swipe? { GestureClassifier.swipe(dx: travel.dx, dy: travel.dy, threshold: swipeLength) }
+        var swipe: Swipe? { canGlide ? nil : GestureClassifier.swipe(dx: travel.dx, dy: travel.dy, threshold: swipeLength) }
     }
 
     /// A letter off its place: up while the finger is down, then on its way back.
@@ -87,6 +104,8 @@ final class KeysView: UIView {
     private var jumps: [Jump] = []
     /// The wave of light over the middle row after a space.
     private let flash = CAGradientLayer()
+    /// The line that follows a finger drawing a word.
+    private let trail = CAShapeLayer()
     /// The name on the space key: bright after a change, then faint.
     private let languageLabel = UILabel()
     private var theme: Theme { look.theme }
@@ -104,6 +123,12 @@ final class KeysView: UIView {
         backgroundColor = .clear
         flash.opacity = 0
         layer.addSublayer(flash)
+        trail.fillColor = nil
+        trail.lineWidth = 5
+        trail.lineCap = .round
+        trail.lineJoin = .round
+        trail.zPosition = 1
+        layer.addSublayer(trail)
         languageLabel.textAlignment = .center
         addSubview(languageLabel)
     }
@@ -113,7 +138,8 @@ final class KeysView: UIView {
         let space = layout.rows.joined().first { $0.kind == .space }
         languageLabel.isHidden = space == nil
         guard let space, let place = frame(of: space) else { return }
-        languageLabel.text = "◁ \(language.title.lowercased()) ▷"
+        // While words are drawn, the space key takes the swipes of the letters.
+        languageLabel.text = glides ? "∿ \(language.title.lowercased()) ∿" : "◁ \(language.title.lowercased()) ▷"
         languageLabel.font = look.letterFont.withSize(11)
         languageLabel.textColor = theme[.letters]
         // Not `frame`: a fade may be running.
@@ -169,13 +195,13 @@ final class KeysView: UIView {
         settlePair()
         let resting = tracks.values.filter { !$0.isSpent && $0.swipe == nil }
         var partner = resting.count == 1 && touches.count == 1 ? resting[0] : nil
-        if let track = partner, track.isHeld || track.hasTurnedPage || Date().timeIntervalSince(track.began) > 0.15 { partner = nil }
+        if let track = partner, track.isHeld || track.isGliding || track.hasTurnedPage || Date().timeIntervalSince(track.began) > 0.15 { partner = nil }
         for track in resting where track !== partner { finish(track) }
         var added: [Track] = []
         for touch in touches {
             let point = touch.location(in: self)
             let key = self.key(at: point)
-            let track = Track(key: key, start: point, swipeLength: swipeLength)
+            let track = Track(key: key, start: point, swipeLength: swipeLength, canGlide: canGlide(from: key))
             tracks[touch] = track
             jump(key)
             added.append(track)
@@ -202,9 +228,17 @@ final class KeysView: UIView {
             guard let track = tracks[touch], !track.isSpent else { continue }
             let before = track.swipe
             track.current = touch.location(in: self)
-            if pair != nil {
-                // Two fingers only go up or down together, so this is one finger's swipe.
-                if track.swipe == .left || track.swipe == .right { settlePair() }
+            if track.canGlide {
+                track.way += (event?.coalescedTouches(for: touch) ?? [touch]).map { $0.location(in: self) }
+            }
+            if let (first, second) = pair {
+                // One finger far ahead of a resting one is not the two together.
+                let other = track === first ? second : first
+                if hypot(track.travel.dx, track.travel.dy) >= swipeLength, hypot(other.travel.dx, other.travel.dy) < 10 { settlePair() }
+                continue
+            }
+            if track.canGlide {
+                follow(track)
                 continue
             }
             if track.isHeld {
@@ -226,9 +260,64 @@ final class KeysView: UIView {
         }
     }
 
+    // MARK: Words drawn over the letters
+
+    private func canGlide(from key: Key) -> Bool {
+        guard glides, page == .letters, case .character(let c) = key.kind else { return false }
+        return language.owns(c)
+    }
+
+    private func hasLeftKey(_ track: Track) -> Bool {
+        let letter = bounds.width * CGFloat(Layout.letterWidth(language))
+        return hypot(CGFloat(track.travel.dx), CGFloat(track.travel.dy)) > letter * 0.6
+    }
+
+    private func follow(_ track: Track) {
+        if !track.isGliding {
+            guard hasLeftKey(track) else { return }
+            track.isGliding = true
+            track.isHeld = false
+            track.showsAlternate = false
+            track.timer?.invalidate()
+            land(track.key)
+            setNeedsDisplay()
+        }
+        let path = UIBezierPath()
+        path.move(to: track.way[0])
+        track.way.dropFirst().forEach { path.addLine(to: $0) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        trail.removeAllAnimations()
+        trail.opacity = 1
+        trail.strokeColor = theme[.letters].withAlphaComponent(0.55).cgColor
+        trail.path = path.cgPath
+        CATransaction.commit()
+    }
+
+    private func fadeTrail() {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.25
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        trail.opacity = 0
+        CATransaction.commit()
+        trail.add(fade, forKey: "fade")
+    }
+
+    /// False if the finger hardly left its key: that is a tap.
+    private func finishGlide(_ track: Track) -> Bool {
+        if track.isGliding { fadeTrail() }
+        let way = track.way.compactMap(keyPoint)
+        guard GlideDecoder.length(way) >= GlideDecoder.shortestWay else { return false }
+        delegate?.keysView(self, glidedAlong: way)
+        return true
+    }
+
     private func startSwipeHold(_ track: Track) {
         track.timer?.invalidate()
-        if track.swipe == .left, track.key.kind != .space, track.key.kind != .backspace {
+        if track.swipe == .left, track.key.kind != .space || glides, track.key.kind != .backspace {
             track.isSpent = true
             deleteWords(track)
         } else if let swipe = track.swipe, !canRepeat(track) {
@@ -276,6 +365,8 @@ final class KeysView: UIView {
         guard let (first, second) = pair else { return }
         pair = nil
         finish(first)
+        if second.canGlide { follow(second) }
+        if second.isGliding { return }
         if second.swipe == nil { startHold(second) } else { startSwipeHold(second) }
     }
 
@@ -304,7 +395,10 @@ final class KeysView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches { tracks[touch]?.current = touch.location(in: self) }
+        for touch in touches {
+            tracks[touch]?.current = touch.location(in: self)
+            tracks[touch]?.way.append(touch.location(in: self))
+        }
         settlePair()
         for track in touches.compactMap({ tracks.removeValue(forKey: $0) }).sorted(by: { $0.began < $1.began }) {
             finish(track)
@@ -317,12 +411,14 @@ final class KeysView: UIView {
         for track in touches.compactMap({ tracks.removeValue(forKey: $0) }) {
             track.timer?.invalidate()
             land(track.key)
+            if track.isGliding { fadeTrail() }
         }
         setNeedsDisplay()
     }
 
     func cancelTouches() {
         pair = nil
+        if tracks.values.contains(where: \.isGliding) { fadeTrail() }
         tracks.values.forEach { $0.timer?.invalidate() }
         tracks.removeAll()
         jumps.forEach { $0.layer.removeFromSuperlayer() }
@@ -363,6 +459,8 @@ final class KeysView: UIView {
         track.isSpent = true
         if track.cursorOrigin != nil { return }
         if track.hasTurnedPage, track.swipe == nil { return }
+        // A quick one may end before it was ever seen to move.
+        if track.isGliding || track.canGlide && hasLeftKey(track), finishGlide(track) { return }
         if track.showsAlternate, let alternate = track.key.alternate {
             delegate?.keysView(self, picked: alternate)
         } else if let swipe = track.swipe {
@@ -547,7 +645,7 @@ final class KeysView: UIView {
     }
 
     private func draw(_ key: Key, in frame: CGRect) {
-        let track = tracks.values.first { !$0.isSpent && $0.key == key && ($0.swipe == nil || $0.showsAlternate) }
+        let track = tracks.values.first { !$0.isSpent && !$0.isGliding && $0.key == key && ($0.swipe == nil || $0.showsAlternate) }
         // A jumping letter carries its light along; otherwise the key itself lights up.
         let isLit = track != nil && look.highlightsKeys && (look.jump == 0 || key.kind == .space)
         if key.kind != .space || isLit {

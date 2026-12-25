@@ -49,6 +49,12 @@ final class KeyboardRootView: UIInputView {
     private let keys = KeysView()
     private let words = WordsView()
     private let quickPanel = QuickPanel()
+    /// The keys, the words and the panel: narrower than the keyboard when it is for one hand.
+    private let content = UILayoutGuide()
+    private var contentLeft: NSLayoutConstraint!
+    private var contentRight: NSLayoutConstraint!
+    /// Fills the free side and brings the full width back.
+    private let widen = UIButton(type: .system)
     /// Settings, emoji and other screens over the keys.
     private var overlay: UIView?
     private var page = KeyboardPage.letters
@@ -64,6 +70,7 @@ final class KeyboardRootView: UIInputView {
     /// Text waiting for the key that becomes its shortcut.
     private var newShortcut: String?
     private var settingsObserver: NSObjectProtocol?
+    private var widenSides: [NSLayoutConstraint] = []
 
     init(target: TextTarget) {
         var personal: [Language: PersonalWords] = [:]
@@ -91,7 +98,12 @@ final class KeyboardRootView: UIInputView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func buildViews() {
-        for view in [background, quickPanel, keys, words] {
+        addLayoutGuide(content)
+        contentLeft = content.leadingAnchor.constraint(equalTo: leadingAnchor)
+        contentRight = content.trailingAnchor.constraint(equalTo: trailingAnchor)
+        widen.accessibilityLabel = "Во всю ширину"
+        widen.addAction(UIAction { [weak self] _ in self?.move(to: .both) }, for: .touchUpInside)
+        for view in [background, widen, quickPanel, keys, words] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -107,14 +119,18 @@ final class KeyboardRootView: UIInputView {
             background.trailingAnchor.constraint(equalTo: trailingAnchor),
             background.topAnchor.constraint(equalTo: topAnchor),
             background.bottomAnchor.constraint(equalTo: bottomAnchor),
-            quickPanel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            quickPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            contentLeft,
+            contentRight,
+            widen.topAnchor.constraint(equalTo: topAnchor),
+            widen.bottomAnchor.constraint(equalTo: bottomAnchor),
+            quickPanel.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            quickPanel.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             quickPanel.topAnchor.constraint(equalTo: topAnchor),
-            words.leadingAnchor.constraint(equalTo: leadingAnchor),
-            words.trailingAnchor.constraint(equalTo: trailingAnchor),
+            words.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            words.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             words.topAnchor.constraint(equalTo: keys.topAnchor),
-            keys.leadingAnchor.constraint(equalTo: leadingAnchor),
-            keys.trailingAnchor.constraint(equalTo: trailingAnchor),
+            keys.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            keys.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             keys.topAnchor.constraint(equalTo: quickPanel.bottomAnchor),
             keys.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
@@ -186,8 +202,46 @@ final class KeyboardRootView: UIInputView {
         }
     }
 
-    /// Address fields always have the bottom row: it holds "@" or "/".
-    private var showsBottomRow: Bool { options.showsBottomRow || traits.kind != .text }
+    /// Addresses are not words, so they are typed letter by letter.
+    private var glides: Bool { options.glides && traits.kind == .text }
+
+    /// Address fields always have the bottom row: it holds "@" or "/". So does drawing words:
+    /// the space key takes over the swipes of the letters.
+    private var showsBottomRow: Bool { options.showsBottomRow || traits.kind != .text || glides }
+
+    // MARK: One hand
+
+    private static let oneHandWidth: CGFloat = 0.82
+
+    private func move(to side: Settings.Side) {
+        guard options.side != side else { return }
+        options.side = side
+        applyOptions()
+        rebuildLayout()
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.layoutIfNeeded() }
+    }
+
+    private func placeContent(_ look: Look) {
+        let free = bounds.width * (1 - Self.oneHandWidth), side = options.side
+        contentLeft.constant = side == .right ? free : 0
+        contentRight.constant = side == .left ? -free : 0
+        widen.isHidden = side == .both || overlay != nil
+        widen.backgroundColor = look.band(0)
+        widen.tintColor = look.theme[.letters]
+        widen.setImage(UIImage(systemName: side == .left ? "chevron.right" : "chevron.left"), for: .normal)
+        widenSides.forEach { $0.isActive = false }
+        widenSides = side == .left
+            ? [widen.leadingAnchor.constraint(equalTo: content.trailingAnchor), widen.trailingAnchor.constraint(equalTo: trailingAnchor)]
+            : [widen.leadingAnchor.constraint(equalTo: leadingAnchor), widen.trailingAnchor.constraint(equalTo: content.leadingAnchor)]
+        NSLayoutConstraint.activate(widenSides)
+    }
+
+    override func layoutSubviews() {
+        let free = options.side == .both ? 0 : bounds.width * (1 - Self.oneHandWidth)
+        // The width is known only now, and changes when the phone turns.
+        if abs(contentLeft.constant - contentRight.constant - free) > 0.5 { placeContent(Look(options)) }
+        super.layoutSubviews()
+    }
 
     /// Addresses are typed in English; afterwards the usual language returns.
     private func adaptToField() {
@@ -205,6 +259,7 @@ final class KeyboardRootView: UIInputView {
         words.apply(look)
         keys.look = look
         keys.swipeLength = options.swipeLength
+        placeContent(look)
         background.apply(look)
         quickPanel.show(options.quickButtons, look: look, height: CGFloat(options.panelHeight))
         updateHeight()
@@ -214,6 +269,7 @@ final class KeyboardRootView: UIInputView {
     private func rebuildLayout() {
         keys.page = page
         keys.language = engine.language
+        keys.glides = glides
         keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe,
                                   showsBottomRow: showsBottomRow, field: traits.kind)
         keys.carryTouchesOver()
@@ -274,6 +330,7 @@ final class KeyboardRootView: UIInputView {
     /// Screens may be see-through, but only down to the background.
     private func setKeysHidden(_ isHidden: Bool) {
         for view in [quickPanel, keys, words] { view.isHidden = isHidden }
+        widen.isHidden = isHidden || options.side == .both
     }
 
     private func showSettings() {
@@ -285,7 +342,7 @@ final class KeyboardRootView: UIInputView {
         settings.onForgetWords = { [weak self] in self?.engine.personal.values.forEach { $0.removeAll() } }
         settings.onClose = { [weak self] in
             guard let self else { return }
-            self.dismissOverlay(message: self.options.showsBottomRow ? nil : "Символы: свайп вправо на shift")
+            self.dismissOverlay(message: self.showsBottomRow ? nil : "Символы: свайп вправо на shift")
         }
         settings.onAppearance = { [weak self] in
             self?.dismissOverlay()
@@ -446,6 +503,7 @@ extension KeyboardRootView: KeysViewDelegate {
             return edit { $0.insert(text) }
         }
         switch (key.kind, swipe) {
+        case (.space, _) where glides: break
         case (.backspace, .left): return showEmoji()
         case (.space, .left), (.space, .right), (.shift, .up): return switchLanguage()
         case (.shift, .right): return show(.numbers)
@@ -477,10 +535,16 @@ extension KeyboardRootView: KeysViewDelegate {
     func keysView(_ view: KeysView, held key: Key) {
         if key.kind == .backspace { return showShortcuts() }
         guard key.kind == .shift else { return showSettings() }
-        options.autocorrects.toggle()
+        guard traits.kind == .text else { return say("Адреса пишутся по буквам") }
+        options.glides.toggle()
         applyOptions()
-        message = options.autocorrects ? "Автокоррекция включена" : "Автокоррекция выключена"
-        refresh()
+        rebuildLayout()
+        say(options.glides ? "Веди палец по буквам" : "Обычный ввод")
+    }
+
+    func keysView(_ view: KeysView, glidedAlong way: [KeyPoint]) {
+        if takeForShortcut(nil) { return }
+        edit { $0.glide(along: way) }
     }
 
     func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int) {
@@ -490,7 +554,13 @@ extension KeyboardRootView: KeysViewDelegate {
         }
     }
 
-    func keysView(_ view: KeysView, swipedWithTwoFingers swipe: Swipe) { setQuickPanel(shown: swipe == .up) }
+    func keysView(_ view: KeysView, swipedWithTwoFingers swipe: Swipe) {
+        switch swipe {
+        case .up, .down: setQuickPanel(shown: swipe == .up)
+        case .left: move(to: options.side == .right ? .both : .left)
+        case .right: move(to: options.side == .left ? .both : .right)
+        }
+    }
 
     private func switchLanguage() {
         edit { $0.use($0.language.next) }

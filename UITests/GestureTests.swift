@@ -14,6 +14,7 @@ final class GestureTests: XCTestCase {
             rows = 3
             app.launchArguments = ["-showsBottomRow", "NO"]
         }
+        if name.contains("OneHand") { app.launchArguments = ["-side", "right"] }
         if name.contains("Appearance") { app.launchArguments = ["-highlightsKeys", "YES"] }
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
@@ -122,15 +123,44 @@ final class GestureTests: XCTestCase {
         XCTAssertEqual(app.textViews.firstMatch.value(forKey: "hasKeyboardFocus") as? Bool, false)
     }
 
-    func testHoldingShiftTogglesAutocorrection() {
+    private func letter(_ column: CGFloat, _ row: CGFloat) -> XCUICoordinate { point((column + 0.5) / 11, row) }
+
+    private func glide(from start: XCUICoordinate, to end: XCUICoordinate, hold: TimeInterval = 0) {
+        start.press(forDuration: 0.02, thenDragTo: end, withVelocity: .default, thenHoldForDuration: hold)
+    }
+
+    func testHoldingShiftTogglesGliding() {
+        let space = point(0.48, 3)
         shift.press(forDuration: 0.9)
-        type("превет")
-        swipe(from: middle, dx: 90, dy: 0)
-        XCTAssertEqual(text, "Превет ")
+        glide(from: letter(8, 1), to: letter(3, 1))
+        XCTAssertEqual(text, "Да")
+        glide(from: letter(5, 0), to: letter(4, 0))
+        XCTAssertEqual(text, "Да не")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { self.saveScreenshot("gliding") }
+        glide(from: letter(8, 1), to: letter(3, 1), hold: 4)
+        XCTAssertEqual(text, "Да не да")
+        swipe(from: space, dx: -70, dy: 0)
+        XCTAssertEqual(text, "Да не ")
+        type("я")
+        swipe(from: space, dx: 70, dy: 0)
+        XCTAssertEqual(text, "Да не я ")
         shift.press(forDuration: 0.9)
-        type("превет")
+        type("да")
         swipe(from: middle, dx: 90, dy: 0)
-        XCTAssertEqual(text, "Превет привет ")
+        XCTAssertEqual(text, "Да не я да ")
+    }
+
+    func testOneHand() {
+        // The keys take the right 82% of the width, and words are drawn at once.
+        func narrow(_ column: CGFloat, _ row: CGFloat) -> XCUICoordinate { point(0.18 + 0.82 * (column + 0.5) / 11, row) }
+        saveScreenshot("one-hand")
+        glide(from: narrow(8, 1), to: narrow(3, 1))
+        XCTAssertEqual(text, "Да")
+        app.buttons["Во всю ширину"].tap()
+        type("я")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Да я ")
+        saveScreenshot("full-width")
     }
 
     func testHolds() {
