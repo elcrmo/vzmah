@@ -171,4 +171,17 @@ final class GestureTests: XCTestCase {
         type("я")
         XCTAssertTrue(text.lowercased().hasSuffix("😀я"), text)
     }
+
+    func testAppearance() {
+        point(0.07, 3).press(forDuration: 0.9)
+        app.buttons["Темы, шрифты и цвета"].tap()
+        XCTAssertTrue(app.buttons["Бумага"].waitForExistence(timeout: 5))
+        app.buttons["Бумага"].tap()
+        saveScreenshot("appearance")
+        app.buttons["Ночь"].tap()
+        app.buttons["Готово"].tap()
+        type("дом")
+        swipe(from: middle, dx: 90, dy: 0)
+        XCTAssertEqual(text, "Дом ")
+    }
 }

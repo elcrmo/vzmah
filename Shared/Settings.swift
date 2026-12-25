@@ -8,21 +8,68 @@ final class Settings {
     private let store = UserDefaults.standard
 
     static let rowHeights: ClosedRange<Float> = 40 ... 72
+    static let letterSizes: ClosedRange<Float> = 16 ... 32
+    static let wordSizes: ClosedRange<Float> = 9 ... 18
+    static let weightRange: ClosedRange<Float> = 0 ... 6
 
     private init() {
         store.register(defaults: [
-            "rowHeight": 54, "theme": Theme.all[0].name, "autocorrects": true,
+            "rowHeight": 54, "letterSize": 23, "wordSize": 11, "letterWeight": 3, "wordWeight": 3, "autocorrects": true,
             "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
     }
 
     var rowHeight: Float {
-        get { min(max(store.float(forKey: "rowHeight"), Self.rowHeights.lowerBound), Self.rowHeights.upperBound) }
+        get { clamp("rowHeight", Self.rowHeights) }
         set { store.set(newValue, forKey: "rowHeight") }
     }
+    /// Setting a theme of the user's own also saves its colours.
     var theme: Theme {
-        get { Theme.all.first { $0.name == store.string(forKey: "theme") } ?? Theme.all[0] }
-        set { store.set(newValue.name, forKey: "theme") }
+        get { themes.first { $0.name == store.string(forKey: "theme") } ?? Theme.builtIn[0] }
+        set {
+            store.set(newValue.name, forKey: "theme")
+            guard newValue.isCustom else { return }
+            if let index = ownThemes.firstIndex(where: { $0.name == newValue.name }) {
+                ownThemes[index] = newValue
+            } else {
+                ownThemes.append(newValue)
+            }
+        }
+    }
+    var themes: [Theme] { Theme.builtIn + ownThemes }
+    private var ownThemes: [Theme] {
+        get { load("ownThemes") ?? [] }
+        set { save(newValue, "ownThemes") }
+    }
+    func deleteTheme(_ theme: Theme) {
+        ownThemes.removeAll { $0.name == theme.name }
+        store.removeObject(forKey: "theme")
+    }
+    /// A FontStore id.
+    var font: String {
+        get { store.string(forKey: "font") ?? FontStore.system }
+        set { store.set(newValue, forKey: "font") }
+    }
+    var fonts: [FontStore.Item] {
+        get { load("fonts") ?? [] }
+        set { save(newValue, "fonts") }
+    }
+    var letterSize: Float {
+        get { clamp("letterSize", Self.letterSizes) }
+        set { store.set(newValue, forKey: "letterSize") }
+    }
+    var wordSize: Float {
+        get { clamp("wordSize", Self.wordSizes) }
+        set { store.set(newValue, forKey: "wordSize") }
+    }
+    /// Indices in Look.weights.
+    var letterWeight: Int {
+        get { Int(clamp("letterWeight", Self.weightRange)) }
+        set { store.set(newValue, forKey: "letterWeight") }
+    }
+    var wordWeight: Int {
+        get { Int(clamp("wordWeight", Self.weightRange)) }
+        set { store.set(newValue, forKey: "wordWeight") }
     }
     var autocorrects: Bool {
         get { store.bool(forKey: "autocorrects") }
@@ -45,11 +92,8 @@ final class Settings {
         set { store.set(newValue, forKey: "showsQuickPanel") }
     }
     var quickButtons: [QuickButton] {
-        get {
-            let saved = store.data(forKey: "quickButtons").flatMap { try? JSONDecoder().decode([QuickButton].self, from: $0) }
-            return QuickButton.merged(saved ?? [])
-        }
-        set { store.set(try? JSONEncoder().encode(newValue), forKey: "quickButtons") }
+        get { QuickButton.merged(load("quickButtons") ?? []) }
+        set { save(newValue, "quickButtons") }
     }
     /// Text by the key that a swipe down inserts it from.
     var shortcuts: [String: String] {
@@ -68,30 +112,16 @@ final class Settings {
         get { Language(rawValue: store.string(forKey: "language") ?? "") ?? .russian }
         set { store.set(newValue.rawValue, forKey: "language") }
     }
-}
 
-struct Theme {
-    let name: String
-    /// Three letter rows and the bottom row.
-    let bands: [UIColor]
-    let text: UIColor
-
-    private init(_ name: String, _ bands: [UInt32], text: UInt32) {
-        self.name = name
-        self.bands = bands.map(Theme.color)
-        self.text = Theme.color(text)
+    private func clamp(_ key: String, _ range: ClosedRange<Float>) -> Float {
+        min(max(store.float(forKey: key), range.lowerBound), range.upperBound)
     }
 
-    private static func color(_ hex: UInt32) -> UIColor {
-        UIColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    private func load<Value: Decodable>(_ key: String) -> Value? {
+        store.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
     }
 
-    static let all = [
-        Theme("Ночь", [0x1D2027, 0x242831, 0x2B303B, 0x1D2027], text: 0xF4F5F7),
-        Theme("Закат", [0xB23A48, 0xC8553D, 0xD9742B, 0x8E2F3C], text: 0xFFFFFF),
-        Theme("Лес", [0x1F4538, 0x2A5A48, 0x376F59, 0x1F4538], text: 0xF1F7F2),
-        Theme("Океан", [0x173A66, 0x1F4C82, 0x2A609E, 0x173A66], text: 0xF2F7FF),
-        Theme("Бумага", [0xF7F5F0, 0xF0EDE6, 0xE8E4DB, 0xDDD8CD], text: 0x22242A),
-    ]
+    private func save<Value: Encodable>(_ value: Value, _ key: String) {
+        store.set(try? JSONEncoder().encode(value), forKey: key)
+    }
 }

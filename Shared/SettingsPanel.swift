@@ -5,6 +5,7 @@ import RefleksyCore
 final class SettingsPanel: ListPanel {
     var onChange: (() -> Void)?
     var onForgetWords: (() -> Void)?
+    var onAppearance: (() -> Void)?
 
     private let options = Settings.shared
     private let buttonList = UIStackView()
@@ -30,14 +31,12 @@ final class SettingsPanel: ListPanel {
         }, for: .valueChanged)
         stack.addArrangedSubview(row("Высота клавиш", slider))
 
-        let themes = UISegmentedControl(items: Theme.all.map(\.name))
-        themes.selectedSegmentIndex = Theme.all.firstIndex { $0.name == options.theme.name } ?? 0
-        themes.addAction(UIAction { [weak self, weak themes] _ in
-            guard let self, let themes else { return }
-            self.options.theme = Theme.all[themes.selectedSegmentIndex]
-            self.onChange?()
-        }, for: .valueChanged)
-        stack.addArrangedSubview(themes)
+        let look = UIButton(type: .system, primaryAction: UIAction(title: "Темы, шрифты и цвета") { [weak self] _ in
+            self?.onAppearance?()
+        })
+        look.titleLabel?.font = .systemFont(ofSize: 16)
+        look.contentHorizontalAlignment = .leading
+        stack.addArrangedSubview(look)
 
         addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
         addSwitch("Панель над клавишами", options.showsQuickPanel) { $0.showsQuickPanel = $1 }

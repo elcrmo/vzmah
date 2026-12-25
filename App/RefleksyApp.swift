@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct RefleksyApp: App {
@@ -8,6 +9,9 @@ struct RefleksyApp: App {
 }
 
 struct GuideView: View {
+    @State private var isChoosingFont = false
+    @State private var fontNote = "Файл TTF или OTF попадёт в буфер обмена. Потом на клавиатуре: настройки, «Темы, шрифты и цвета», «+ Из буфера»."
+
     private let gestures = [
         ("arrow.right", "Вправо", "пробел и исправление слова, ещё раз: точка"),
         ("arrow.left", "Влево", "стереть слово, удерживать: стирать дальше"),
@@ -39,6 +43,10 @@ struct GuideView: View {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
+                Section("Свой шрифт") {
+                    Button("Выбрать файл шрифта") { isChoosingFont = true }
+                    Text(fontNote).foregroundStyle(.secondary)
+                }
                 Section("Свайпы") {
                     ForEach(gestures, id: \.1) { gesture in
                         Label {
@@ -51,6 +59,20 @@ struct GuideView: View {
                 }
             }
             .navigationTitle("Refleksy")
+            .fileImporter(isPresented: $isChoosingFont, allowedContentTypes: [.font]) { result in
+                if case .success(let url) = result { copyFont(url) }
+            }
         }
+    }
+
+    private func copyFont(_ url: URL) {
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            fontNote = "Не удалось прочитать файл."
+            return
+        }
+        UIPasteboard.general.setData(data, forPasteboardType: FontStore.clipboardType)
+        fontNote = "Шрифт в буфере. Теперь на клавиатуре: настройки, «Темы, шрифты и цвета», «+ Из буфера»."
     }
 }

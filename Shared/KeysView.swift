@@ -24,7 +24,7 @@ final class KeysView: UIView {
     var page = KeyboardPage.letters
     var language = Language.russian { didSet { setNeedsDisplay() } }
     var shift = ShiftState.off { didSet { if shift != oldValue { setNeedsDisplay() } } }
-    var theme = Theme.all[0] { didSet { setNeedsDisplay() } }
+    var look = Look(Settings.shared) { didSet { setNeedsDisplay() } }
 
     private final class Track {
         let key: Key
@@ -48,6 +48,9 @@ final class KeysView: UIView {
         var swipe: Swipe? { GestureClassifier.swipe(dx: travel.dx, dy: travel.dy) }
     }
 
+    /// The wave of light over the middle row after a space.
+    private let flash = CAGradientLayer()
+    private var theme: Theme { look.theme }
     private var tracks: [UITouch: Track] = [:]
     /// Two fingers that landed almost at once: a two-finger swipe, or just fast typing.
     /// Nothing is typed until it is clear which.
@@ -58,7 +61,12 @@ final class KeysView: UIView {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         contentMode = .redraw
-        isOpaque = true
+        isOpaque = false
+        backgroundColor = .clear
+        flash.startPoint = CGPoint(x: 0, y: 0.5)
+        flash.endPoint = CGPoint(x: 1, y: 0.5)
+        flash.opacity = 0
+        layer.addSublayer(flash)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -247,10 +255,32 @@ final class KeysView: UIView {
 
     // MARK: Drawing
 
+    /// Light runs over the middle row from left to right and fades.
+    func flashMiddleRow() {
+        let color = theme[.flash].cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        flash.frame = CGRect(x: 0, y: Self.topInset + rowHeight, width: bounds.width, height: rowHeight)
+        flash.colors = [color, color, theme[.flash].withAlphaComponent(0).cgColor]
+        flash.locations = [0, 1, 1]
+        CATransaction.commit()
+        let wave = CABasicAnimation(keyPath: "locations")
+        wave.fromValue = [-0.6, -0.5, 0]
+        wave.toValue = [0, 1, 1.5]
+        wave.duration = 0.26
+        wave.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [1, 1, 0]
+        fade.keyTimes = [0, 0.6, 1]
+        fade.duration = 0.44
+        flash.add(wave, forKey: "wave")
+        flash.add(fade, forKey: "fade")
+    }
+
     override func draw(_ rect: CGRect) {
         for (index, row) in layout.rows.enumerated() {
             let band = CGRect(x: 0, y: Self.topInset + CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
-            theme.bands[index].setFill()
+            theme.band(index).setFill()
             UIRectFill(index == 0 ? CGRect(x: 0, y: 0, width: band.width, height: band.maxY) : band)
             for key in row {
                 let frame = CGRect(x: CGFloat(key.x) * bounds.width, y: band.minY,
@@ -262,15 +292,15 @@ final class KeysView: UIView {
 
     private func draw(_ key: Key, in frame: CGRect) {
         let track = tracks.values.first { !$0.isSpent && $0.key == key && ($0.swipe == nil || $0.showsAlternate) }
-        if track != nil {
-            theme.text.withAlphaComponent(0.22).setFill()
+        if track != nil || key.kind != .space {
+            theme[track == nil ? .key : .pressedKey].setFill()
             UIBezierPath(roundedRect: frame.insetBy(dx: 2, dy: 3), cornerRadius: 8).fill()
         }
         switch key.kind {
         case .character(let c):
             let shown = track?.showsAlternate == true ? key.alternate ?? c : c
             let isUpper = shift != .off && page == .letters
-            draw(text: isUpper ? String(shown).uppercased() : String(shown), size: 23, in: frame)
+            draw(text: isUpper ? String(shown).uppercased() : String(shown), size: look.letterFont.pointSize, in: frame)
         case .shift:
             draw(symbol: shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", in: frame)
         case .backspace: draw(symbol: "delete.left", in: frame)
@@ -281,7 +311,7 @@ final class KeysView: UIView {
             let title = page == .letters ? (language == .russian ? "АБВ" : "ABC") : page == .numbers ? "123" : "#+="
             draw(text: title, size: 15, in: frame)
         case .space:
-            theme.text.withAlphaComponent(0.12).setFill()
+            theme[.spaceKey].setFill()
             UIBezierPath(roundedRect: frame.insetBy(dx: 4, dy: 8), cornerRadius: 8).fill()
             draw(text: "‹ \(language.title) ›", size: 14, alpha: 0.8, in: frame)
         }
@@ -289,8 +319,8 @@ final class KeysView: UIView {
 
     private func draw(text: String, size: CGFloat, alpha: CGFloat = 1, in frame: CGRect) {
         let string = NSAttributedString(string: text, attributes: [
-            .font: UIFont.systemFont(ofSize: size, weight: .medium),
-            .foregroundColor: theme.text.withAlphaComponent(alpha),
+            .font: look.letterFont.withSize(size),
+            .foregroundColor: theme[.letters].withAlphaComponent(theme[.letters].cgColor.alpha * alpha),
         ])
         let extent = string.size()
         string.draw(at: CGPoint(x: frame.midX - extent.width / 2, y: frame.midY - extent.height / 2))
@@ -299,7 +329,7 @@ final class KeysView: UIView {
     private func draw(symbol: String, in frame: CGRect) {
         let configuration = UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)
         guard let image = UIImage(systemName: symbol, withConfiguration: configuration)?
-            .withTintColor(theme.text, renderingMode: .alwaysOriginal) else { return }
+            .withTintColor(theme[.letters], renderingMode: .alwaysOriginal) else { return }
         image.draw(at: CGPoint(x: frame.midX - image.size.width / 2, y: frame.midY - image.size.height / 2))
     }
 }

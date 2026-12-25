@@ -42,7 +42,7 @@ final class EmojiPanel: UIView {
 
     init(theme: Theme, lettersTitle: String) {
         super.init(frame: .zero)
-        backgroundColor = theme.bands[0]
+        backgroundColor = theme[.row1]
         flow.scrollDirection = .horizontal
         flow.minimumLineSpacing = 0
         flow.minimumInteritemSpacing = 0
@@ -121,7 +121,7 @@ final class EmojiPanel: UIView {
         button.setTitle(title, for: .normal)
         button.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
-        button.tintColor = theme.text
+        button.tintColor = theme[.letters]
         button.accessibilityLabel = label
         return button
     }

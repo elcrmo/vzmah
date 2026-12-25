@@ -48,7 +48,7 @@ final class QuickPanel: UIView {
     private let pager = Pager()
     private let pages = UIStackView()
     private var buttons: [QuickButton] = []
-    private var theme = Theme.all[0]
+    private var look = Look(Settings.shared)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -75,11 +75,11 @@ final class QuickPanel: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ buttons: [QuickButton], theme: Theme) {
-        guard pages.arrangedSubviews.isEmpty || buttons != self.buttons || theme.name != self.theme.name else { return }
+    func show(_ buttons: [QuickButton], look: Look) {
+        guard pages.arrangedSubviews.isEmpty || buttons != self.buttons || look != self.look else { return }
         self.buttons = buttons
-        self.theme = theme
-        backgroundColor = theme.bands[0]
+        self.look = look
+        backgroundColor = look.theme[.row1]
         pages.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var items = buttons.filter { !$0.isHidden }.map { item in
             button(symbol: item.symbol, title: item.title) { [weak self] in self?.onButton?(item) }
@@ -110,9 +110,9 @@ final class QuickPanel: UIView {
             button.setImage(UIImage(systemName: symbol, withConfiguration: configuration), for: .normal)
         } else {
             button.setTitle(title, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 20, weight: .medium)
+            button.titleLabel?.font = look.letterFont.withSize(20)
         }
-        button.tintColor = theme.text
+        button.tintColor = look.theme[.letters]
         button.accessibilityLabel = title
         return button
     }

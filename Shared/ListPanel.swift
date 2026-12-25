@@ -5,7 +5,8 @@ class ListPanel: UIView {
     var onClose: (() -> Void)?
     let stack = UIStackView()
 
-    init(title: String) {
+    /// `pinned` stays on top while the list scrolls.
+    init(title: String, pinned: UIView? = nil) {
         super.init(frame: .zero)
         backgroundColor = .systemBackground
         let scroll = UIScrollView()
@@ -14,11 +15,20 @@ class ListPanel: UIView {
         stack.axis = .vertical
         stack.spacing = 14
         addSubview(scroll)
+        if let pinned {
+            pinned.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(pinned)
+            NSLayoutConstraint.activate([
+                pinned.leadingAnchor.constraint(equalTo: leadingAnchor),
+                pinned.trailingAnchor.constraint(equalTo: trailingAnchor),
+                pinned.topAnchor.constraint(equalTo: topAnchor),
+            ])
+        }
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.topAnchor.constraint(equalTo: pinned?.bottomAnchor ?? topAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -16),

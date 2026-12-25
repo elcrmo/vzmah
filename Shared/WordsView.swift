@@ -4,18 +4,54 @@ import RefleksyCore
 /// The word choice over the top letter row: the current word in the middle, the
 /// ones a swipe up or down leads to on its sides. Touches go through to the keys.
 final class WordsView: UIView {
-    static let height: CGFloat = 24
+    static let height: CGFloat = 30
 
-    private var labels: [UILabel] = []
+    /// One word in both of its colours, so that a change of colour can be animated.
+    private final class Word: UIView {
+        private let chosen = UILabel()
+        private let other = UILabel()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            for label in [chosen, other] {
+                WordsView.style(label)
+                label.frame = bounds
+                label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                addSubview(label)
+            }
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        func apply(_ look: Look) {
+            chosen.textColor = look.theme[.chosenWord]
+            other.textColor = look.theme[.otherWords]
+            for label in [chosen, other] { label.font = look.wordFont }
+        }
+
+        func show(_ text: String) {
+            chosen.text = text
+            other.text = text
+        }
+
+        /// How far the word is from the chosen one.
+        func setOffset(_ offset: Int) {
+            chosen.alpha = offset == 0 ? 1 : 0
+            other.alpha = abs(offset) == 1 ? 1 : 0
+        }
+    }
+
+    private var words: [Word] = []
     private let notice = UILabel()
     private var bar = Engine.Bar()
-    private var theme = Theme.all[0]
+    private var look = Look(Settings.shared)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         clipsToBounds = true
-        style(notice)
+        Self.style(notice)
+        addSubview(notice)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -26,9 +62,11 @@ final class WordsView: UIView {
         place()
     }
 
-    func apply(_ theme: Theme) {
-        self.theme = theme
-        for label in labels + [notice] { label.textColor = theme.text }
+    func apply(_ look: Look) {
+        self.look = look
+        words.forEach { $0.apply(look) }
+        notice.textColor = look.theme[.chosenWord]
+        notice.font = look.wordFont.withSize(max(look.wordFont.pointSize, 13))
     }
 
     func show(_ bar: Engine.Bar, notice message: String?) {
@@ -49,32 +87,30 @@ final class WordsView: UIView {
     private func fill(_ message: String?) {
         notice.text = message
         let items = message == nil ? bar.items : []
-        while labels.count < items.count {
-            let label = UILabel()
-            style(label)
-            labels.append(label)
+        while words.count < items.count {
+            let word = Word(frame: CGRect(x: 0, y: 0, width: 100, height: Self.height))
+            word.apply(look)
+            addSubview(word)
+            words.append(word)
         }
-        while labels.count > items.count { labels.removeLast().removeFromSuperview() }
-        for (label, item) in zip(labels, items) { label.text = item }
+        while words.count > items.count { words.removeLast().removeFromSuperview() }
+        for (word, item) in zip(words, items) { word.show(item) }
         place()
     }
 
     private func place() {
         let width = bounds.width / 3
-        for (index, label) in labels.enumerated() {
+        for (index, word) in words.enumerated() {
             let offset = index - bar.selected
-            label.bounds = CGRect(x: 0, y: 0, width: max(width - 8, 0), height: bounds.height)
-            label.center = CGPoint(x: bounds.midX + CGFloat(offset) * width, y: bounds.midY)
-            label.alpha = offset == 0 ? 1 : abs(offset) == 1 ? 0.45 : 0
+            word.bounds = CGRect(x: 0, y: 0, width: max(width - 8, 0), height: bounds.height)
+            word.center = CGPoint(x: bounds.midX + CGFloat(offset) * width, y: bounds.midY)
+            word.setOffset(offset)
         }
     }
 
-    private func style(_ label: UILabel) {
+    private static func style(_ label: UILabel) {
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.7
-        label.font = .systemFont(ofSize: 14, weight: .medium)
-        label.textColor = theme.text
-        addSubview(label)
     }
 }

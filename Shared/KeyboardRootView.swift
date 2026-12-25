@@ -170,10 +170,10 @@ final class KeyboardRootView: UIInputView {
         engine.autocorrects = options.autocorrects && traits.autocorrects
         engine.capitalization = options.capitalizes ? traits.capitalization : .none
         engine.optionsChanged()
-        words.apply(options.theme)
-        keys.theme = options.theme
-        quickPanel.show(options.quickButtons, theme: options.theme)
-        backgroundColor = options.theme.bands[showsBottomRow ? 3 : 2]
+        let look = Look(options)
+        words.apply(look)
+        keys.look = look
+        quickPanel.show(options.quickButtons, look: look)
         updateHeight()
         refresh()
     }
@@ -193,7 +193,8 @@ final class KeyboardRootView: UIInputView {
         let fullHeight = quickHeight.constant + KeysView.topInset + row * (showsBottomRow ? 4 : 3)
         // Lists need room even when the keyboard itself is low.
         let isRoomy = overlay == nil || overlay is EmojiPanel
-        height.constant = isRoomy ? fullHeight : max(fullHeight, isLandscape ? 160 : 260)
+        let listHeight: CGFloat = overlay is AppearancePanel ? 440 : 260
+        height.constant = isRoomy ? fullHeight : max(fullHeight, isLandscape ? 160 : listHeight)
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -244,7 +245,19 @@ final class KeyboardRootView: UIInputView {
             guard let self else { return }
             self.dismissOverlay(message: self.options.showsBottomRow ? nil : "Символы: свайп вправо на shift")
         }
+        settings.onAppearance = { [weak self] in
+            self?.dismissOverlay()
+            self?.showAppearance()
+        }
         present(settings)
+    }
+
+    private func showAppearance() {
+        let panel = AppearancePanel(showsPreview: traitCollection.verticalSizeClass != .compact)
+        panel.hasFullAccess = hasFullAccess
+        panel.onChange = { [weak self] in self?.applyOptions() }
+        panel.onClose = { [weak self] in self?.dismissOverlay() }
+        present(panel)
     }
 
     private func showEmoji() {
@@ -371,6 +384,7 @@ extension KeyboardRootView: KeysViewDelegate {
         case .enter: edit { $0.enter() }
         case .space:
             edit { $0.space() }
+            keys.flashMiddleRow()
             if page != .letters { show(.letters) }
         case .shift: edit { $0.toggleShift() }
         case .globe: onGlobe?()
@@ -402,6 +416,7 @@ extension KeyboardRootView: KeysViewDelegate {
         switch swipe {
         case .right:
             edit { $0.space() }
+            keys.flashMiddleRow()
             if page != .letters { show(.letters) }
         case .left: edit { $0.deleteWord() }
         case .down: edit { options.invertsSwipes ? $0.previousOption() : $0.nextOption() }
