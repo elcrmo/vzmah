@@ -14,6 +14,7 @@ final class GestureTests: XCTestCase {
             rows = 3
             app.launchArguments = ["-showsBottomRow", "NO"]
         }
+        if name.contains("Appearance") { app.launchArguments = ["-highlightsKeys", "YES"] }
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
         // The keyboard slides in and loads its dictionaries. On a cold simulator that takes a while.
@@ -250,5 +251,11 @@ final class GestureTests: XCTestCase {
         // The letter stays up while the finger is down, on a side key too.
         DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { self.saveScreenshot("jump") }
         point(0.5 / 11, 1).press(forDuration: 3)
+        // Without the jump the key itself lights up.
+        app.launchArguments += ["-jump", "0"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Настройки"].waitForExistence(timeout: 60))
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { self.saveScreenshot("lit-key") }
+        middle.press(forDuration: 3)
     }
 }

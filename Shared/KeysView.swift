@@ -75,6 +75,8 @@ final class KeysView: UIView {
     private final class Jump {
         let key: Key
         let layer = CALayer()
+        /// Light around the letter, if pressed keys are to light up.
+        var glow: CAGradientLayer?
         var showsAlternate = false
         var isLanding = false
         init(key: Key) { self.key = key }
@@ -426,8 +428,24 @@ final class KeysView: UIView {
         CATransaction.setDisableActions(true)
         jump.layer.frame = place
         paint(jump)
+        if look.highlightsKeys { addGlow(to: jump) }
         layer.addSublayer(jump.layer)
         CATransaction.commit()
+    }
+
+    private func addGlow(to jump: Jump) {
+        let color = theme[.pressedKey], glow = CAGradientLayer()
+        glow.type = .radial
+        glow.startPoint = CGPoint(x: 0.5, y: 0.5)
+        glow.endPoint = CGPoint(x: 1, y: 1)
+        // The edge fades out, so the middle has to be stronger than a whole lit key.
+        let strong = color.withAlphaComponent(min(color.cgColor.alpha * 2.2, 1))
+        glow.colors = [strong, color, color.withAlphaComponent(0)].map(\.cgColor)
+        glow.locations = [0, 0.45, 1]
+        let size = rowHeight, bounds = jump.layer.bounds
+        glow.frame = CGRect(x: bounds.midX - size / 2, y: bounds.midY - size / 2, width: size, height: size)
+        jump.layer.addSublayer(glow)
+        jump.glow = glow
     }
 
     private func land(_ key: Key) {
@@ -447,6 +465,14 @@ final class KeysView: UIView {
         }
         jump.layer.position.y = place.midY
         jump.layer.add(fall, forKey: "fall")
+        if let glow = jump.glow {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = 0
+            fade.duration = fall.duration
+            glow.opacity = 0
+            glow.add(fade, forKey: "fade")
+        }
         CATransaction.commit()
     }
 
@@ -515,7 +541,8 @@ final class KeysView: UIView {
 
     private func draw(_ key: Key, in frame: CGRect) {
         let track = tracks.values.first { !$0.isSpent && $0.key == key && ($0.swipe == nil || $0.showsAlternate) }
-        let isLit = track != nil && look.highlightsKeys
+        // A jumping letter carries its light along; otherwise the key itself lights up.
+        let isLit = track != nil && look.highlightsKeys && (look.jump == 0 || key.kind == .space)
         if key.kind != .space || isLit {
             theme[isLit ? .pressedKey : .key].setFill()
             UIBezierPath(roundedRect: frame.insetBy(dx: 2, dy: 3), cornerRadius: 8).fill()
