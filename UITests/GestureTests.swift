@@ -12,9 +12,12 @@ final class GestureTests: XCTestCase {
         continueAfterFailure = true
         if name.contains("WithoutBottomRow") {
             rows = 3
-            app.launchArguments = ["-showsBottomRow", "NO"]
+            app.launchArguments += ["-showsBottomRow", "NO"]
         }
-        if name.contains("Appearance") { app.launchArguments = ["-highlightsKeys", "YES"] }
+        if name.contains("Appearance") { app.launchArguments += ["-highlightsKeys", "YES"] }
+        // A test that failed half way may have left a mode on for the tests after it.
+        if !name.contains("Gliding") { app.launchArguments += ["-glides", "NO"] }
+        if !name.contains("Split") { app.launchArguments += ["-isSplit", "NO"] }
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
         // The keyboard slides in and loads its dictionaries. On a cold simulator that takes a while.
