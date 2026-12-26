@@ -160,7 +160,8 @@ final class GestureTests: XCTestCase {
         saveScreenshot("one-hand")
         glide(from: narrow(8, 1), to: narrow(3, 1))
         XCTAssertEqual(text, "Да")
-        app.buttons["Во всю ширину"].tap()
+        // Far from the arrow: the whole free side counts.
+        app.buttons["Во всю ширину"].coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.1)).tap()
         type("я")
         swipe(from: middle, dx: 90, dy: 0)
         XCTAssertEqual(text, "Да я ")

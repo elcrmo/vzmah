@@ -102,7 +102,8 @@ final class KeyboardRootView: UIInputView {
         contentLeft = content.leadingAnchor.constraint(equalTo: leadingAnchor)
         contentRight = content.trailingAnchor.constraint(equalTo: trailingAnchor)
         widen.accessibilityLabel = "Во всю ширину"
-        widen.addAction(UIAction { [weak self] _ in self?.move(to: .both) }, for: .touchUpInside)
+        // At once: near the edge of the screen a tap often slips or ends as a system gesture.
+        widen.addAction(UIAction { [weak self] _ in self?.move(to: .both) }, for: .touchDown)
         for view in [background, widen, quickPanel, keys, words] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -226,9 +227,12 @@ final class KeyboardRootView: UIInputView {
         contentLeft.constant = side == .right ? free : 0
         contentRight.constant = side == .left ? -free : 0
         widen.isHidden = side == .both || overlay != nil
-        widen.backgroundColor = look.band(0)
+        // iOS gives a keyboard no touches where it is fully transparent, so over glass a trace of colour stays.
+        let color = look.band(0)
+        widen.backgroundColor = color.cgColor.alpha < 0.05 ? color.withAlphaComponent(0.05) : color
         widen.tintColor = look.theme[.letters]
-        widen.setImage(UIImage(systemName: side == .left ? "chevron.right" : "chevron.left"), for: .normal)
+        widen.setImage(UIImage(systemName: side == .left ? "chevron.right" : "chevron.left",
+                               withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .semibold)), for: .normal)
         widenSides.forEach { $0.isActive = false }
         widenSides = side == .left
             ? [widen.leadingAnchor.constraint(equalTo: content.trailingAnchor), widen.trailingAnchor.constraint(equalTo: trailingAnchor)]
