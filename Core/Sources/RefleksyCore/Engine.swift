@@ -67,6 +67,10 @@ public final class Engine {
     public private(set) var bar = Bar()
     public var autocorrects = true
     public var capitalization: AutoCapitalization = .sentences
+    /// Whether to work out the words likely to come next.
+    public var predicts = false
+    /// Words likely to come next, shown after a space. Empty otherwise.
+    public private(set) var predictions: [String] = []
     /// Set for a moment when a swipe up teaches or forgets a word.
     public private(set) var notice: String?
 
@@ -78,6 +82,7 @@ public final class Engine {
     private let target: TextTarget
     private var correctors: [Language: Corrector] = [:]
     private var decoders: [Language: GlideDecoder] = [:]
+    private var nextWords: [Language: NextWords] = [:]
     public let personal: [Language: PersonalWords]
     private var state: State = .idle
     /// The latest commits, so that erasing back to a word brings its choices back.
@@ -99,6 +104,13 @@ public final class Engine {
         self.personal = personal
         updateShift()
     }
+
+    public func install(_ next: NextWords) {
+        nextWords[next.language] = next
+    }
+
+    /// Clears the pairs learned from the user's typing.
+    public func forgetPairs() { nextWords.values.forEach { $0.removeAll() } }
 
     public func install(_ lexicon: Lexicon) {
         correctors[lexicon.language] = Corrector(lexicon: lexicon)
@@ -155,11 +167,59 @@ public final class Engine {
         let place = String(target.textBeforeCursor.suffix(20))
         target.insert(options[0])
         personal[language]?.noteUse(options[0])
+        notePair(before: place, options[0])
         let commit = Committed(typed: options[0].map { Tap($0) }, options: options, selected: 0, trailing: "",
                                place: place, isGlided: true)
         state = .committed(commit)
         history = history.suffix(30) + [commit]
         finish()
+    }
+
+    /// Puts in a word that was offered as the next one.
+    public func predict(_ index: Int) {
+        guard predictions.indices.contains(index), !target.hasSelection else { return }
+        notice = nil
+        if case .composing(let taps) = state { commit(taps, trailing: " ") } else { leaveGlidedWord() }
+        let text = target.textBeforeCursor
+        if let last = text.last, !last.isWhitespace, !Self.opening.contains(last) { target.insert(" ") }
+        let place = String(target.textBeforeCursor.suffix(20))
+        var options = predictions
+        options.swapAt(0, index)
+        target.insert(options[0] + " ")
+        personal[language]?.noteUse(options[0])
+        notePair(before: place, options[0])
+        let commit = Committed(typed: options[0].map { Tap($0) }, options: options, selected: 0, trailing: " ", place: place)
+        state = .committed(commit)
+        history = history.suffix(30) + [commit]
+        finish()
+    }
+
+    /// Remembers which word came after which, so that it can be offered next time.
+    private func notePair(before place: String, _ word: String) {
+        guard let next = nextWords[language], place.hasSuffix(" ") else { return }
+        let earlier = trailingWord(of: String(place.dropLast()))
+        // Only whole words: the start of the field may be cut off.
+        guard !earlier.isEmpty, earlier.count < place.count - 1 || place.count < 20 else { return }
+        next.note(earlier, then: word)
+    }
+
+    private func updatePredictions() {
+        predictions = []
+        guard predicts, !target.hasSelection, let next = nextWords[language] else { return }
+        let text = target.textBeforeCursor
+        let word: String
+        switch state {
+        case .committed(let commit) where text.hasSuffix(commit.word + commit.trailing):
+            word = commit.word
+        case .idle where text.hasSuffix(" "):
+            word = trailingWord(of: String(text.dropLast()))
+        default: return
+        }
+        guard !word.isEmpty else { return }
+        predictions = next.after(word).map { found in
+            let shown = matchCase(of: "", found)
+            return shift == .locked ? shown.uppercased() : shift == .on ? shown.prefix(1).uppercased() + shown.dropFirst() : shown
+        }
     }
 
     /// Writes the space that a drawn word is still waiting for. False if there is none to write.
@@ -316,16 +376,24 @@ public final class Engine {
     /// Call after changing `autocorrects` or `capitalization`.
     public func optionsChanged() { finish() }
 
+    /// The shift key changes how the next words are offered.
+    private func shiftChanged() { updatePredictions() }
+
     public func toggleShift() {
         shift = shift == .off ? .on : .off
+        shiftChanged()
     }
 
-    public func lockShift() { shift = .locked }
+    public func lockShift() {
+        shift = .locked
+        shiftChanged()
+    }
 
     public func use(_ language: Language) {
         if case .composing = state { state = .idle }
         self.language = language
         refreshBar()
+        updatePredictions()
     }
 
     /// The field changed for a reason other than this engine: the cursor moved, the
@@ -403,6 +471,7 @@ public final class Engine {
         if options[chosen] != typed { replace(typed, with: options[chosen] + trailing) }
         else if !trailing.isEmpty { target.insert(trailing) }
         personal[language]?.noteUse(options[chosen])
+        notePair(before: place, options[chosen])
         preparation?.cancel()
         prepared = nil
         let commit = Committed(typed: taps, options: options, selected: chosen, trailing: trailing, place: place)
@@ -618,6 +687,7 @@ public final class Engine {
     private func finish(before text: String? = nil) {
         updateShift(before: text)
         refreshBar()
+        updatePredictions()
     }
 
     private func updateShift(before text: String? = nil) {

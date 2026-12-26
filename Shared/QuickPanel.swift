@@ -53,6 +53,8 @@ final class QuickPanel: UIView {
     var onButton: ((QuickButton) -> Void)?
     var onAdd: (() -> Void)?
     var onDigit: ((Character) -> Void)?
+    /// A word offered as the next one was tapped.
+    var onWord: ((Int) -> Void)?
 
     /// Lets a swipe that starts on a button turn the page.
     private final class Pager: UIScrollView {
@@ -61,6 +63,8 @@ final class QuickPanel: UIView {
 
     private let pager = Pager()
     private let pages = UIStackView()
+    /// Words likely to come next, over the buttons while they are offered.
+    private let words = UIStackView()
     private var buttons: [QuickButton] = []
     private var look = Look(Settings.shared)
     private var fullHeight: NSLayoutConstraint!
@@ -75,6 +79,10 @@ final class QuickPanel: UIView {
         pager.translatesAutoresizingMaskIntoConstraints = false
         pages.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pager)
+        words.distribution = .fillEqually
+        words.translatesAutoresizingMaskIntoConstraints = false
+        words.isHidden = true
+        addSubview(words)
         pager.addSubview(pages)
         fullHeight = pager.heightAnchor.constraint(equalToConstant: 30)
         NSLayoutConstraint.activate([
@@ -82,6 +90,10 @@ final class QuickPanel: UIView {
             pager.trailingAnchor.constraint(equalTo: trailingAnchor),
             pager.topAnchor.constraint(equalTo: topAnchor),
             fullHeight,
+            words.leadingAnchor.constraint(equalTo: leadingAnchor),
+            words.trailingAnchor.constraint(equalTo: trailingAnchor),
+            words.topAnchor.constraint(equalTo: topAnchor),
+            words.heightAnchor.constraint(equalTo: pager.heightAnchor),
             pages.leadingAnchor.constraint(equalTo: pager.contentLayoutGuide.leadingAnchor),
             pages.trailingAnchor.constraint(equalTo: pager.contentLayoutGuide.trailingAnchor),
             pages.topAnchor.constraint(equalTo: pager.contentLayoutGuide.topAnchor),
@@ -113,6 +125,24 @@ final class QuickPanel: UIView {
         addPage("1234567890".map { digit in
             button(image: nil, title: String(digit)) { [weak self] in self?.onDigit?(digit) }
         })
+    }
+
+    func showWords(_ offered: [String]) {
+        let shown = words.arrangedSubviews.compactMap { ($0 as? UIButton)?.title(for: .normal) }
+        guard offered != shown || words.isHidden != offered.isEmpty else { return }
+        words.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for (index, word) in offered.enumerated() {
+            let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in self?.onWord?(index) })
+            button.setTitle(word, for: .normal)
+            button.titleLabel?.font = look.wordFont.withSize(max(look.wordFont.pointSize + 3, 14))
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.tintColor = look.theme[.letters]
+            button.accessibilityLabel = "Следующее слово: \(word)"
+            words.addArrangedSubview(button)
+        }
+        words.isHidden = offered.isEmpty
+        words.backgroundColor = look.band(0)
+        pager.isHidden = !offered.isEmpty
     }
 
     private func addPage(_ views: [UIView]) {

@@ -10,6 +10,10 @@ protocol KeysViewDelegate: AnyObject {
     func keysView(_ view: KeysView, held key: Key)
     /// A finger held still and then moved: whole steps since the last call.
     func keysView(_ view: KeysView, movedCursorBy columns: Int, rows: Int)
+    /// A finger came down on a key.
+    func keysView(_ view: KeysView, touched key: Key)
+    /// Two fingers went sideways apart (true) or together (false).
+    func keysView(_ view: KeysView, spreadApart: Bool)
     /// A finger went over the letters without a break.
     func keysView(_ view: KeysView, glidedAlong way: [KeyPoint])
     /// Two fingers went the same way together.
@@ -42,6 +46,16 @@ final class KeysView: UIView {
             announceLanguage()
         }
     }
+    /// The keys in two halves with a gap between them, for two thumbs.
+    var isSplit = false {
+        didSet {
+            guard isSplit != oldValue else { return }
+            cancelTouches()
+            setNeedsDisplay()
+            setNeedsLayout()
+        }
+    }
+    private static let splitGap: CGFloat = 0.2
     var shift = ShiftState.off {
         didSet {
             guard shift != oldValue else { return }
@@ -203,6 +217,7 @@ final class KeysView: UIView {
             let key = self.key(at: point)
             let track = Track(key: key, start: point, swipeLength: swipeLength, canGlide: canGlide(from: key))
             tracks[touch] = track
+            delegate?.keysView(self, touched: key)
             jump(key)
             added.append(track)
         }
@@ -250,14 +265,26 @@ final class KeysView: UIView {
                 startSwipeHold(track)
             }
         }
-        if let (first, second) = pair,
-           let swipe = GestureClassifier.pairSwipe(first.travel, second.travel, threshold: swipeLength) {
-            pair = nil
-            first.isSpent = true
-            second.isSpent = true
-            setNeedsDisplay()
-            delegate?.keysView(self, swipedWithTwoFingers: swipe)
+        if let (first, second) = pair {
+            let (left, right) = first.start.x <= second.start.x ? (first, second) : (second, first)
+            if let apart = GestureClassifier.spread(left: left.travel, right: right.travel, threshold: swipeLength) {
+                endPair()
+                delegate?.keysView(self, spreadApart: apart)
+            } else if let swipe = GestureClassifier.pairSwipe(first.travel, second.travel, threshold: swipeLength) {
+                endPair()
+                delegate?.keysView(self, swipedWithTwoFingers: swipe)
+            }
         }
+    }
+
+    private func endPair() {
+        guard let (first, second) = pair else { return }
+        pair = nil
+        first.isSpent = true
+        second.isSpent = true
+        land(first.key)
+        land(second.key)
+        setNeedsDisplay()
     }
 
     // MARK: Words drawn over the letters
@@ -438,7 +465,7 @@ final class KeysView: UIView {
     }
 
     private func key(at point: CGPoint) -> Key {
-        layout.key(x: Float(point.x / max(bounds.width, 1)), y: Float((point.y - topInset) / max(rowHeight, 1)))
+        layout.key(x: Float(layoutX(point.x)), y: Float((point.y - topInset) / max(rowHeight, 1)))
     }
 
     /// Finds the fonts for the symbols early: the first look takes long enough to hold up a touch.
@@ -476,7 +503,7 @@ final class KeysView: UIView {
 
     private func keyPoint(_ point: CGPoint) -> KeyPoint? {
         guard page == .letters, bounds.width > 0, rowHeight > 0 else { return nil }
-        return KeyPoint(x: Float(point.x / bounds.width) / Layout.letterWidth(language),
+        return KeyPoint(x: Float(layoutX(point.x)) / Layout.letterWidth(language),
                         y: Float((point.y - topInset) / rowHeight))
     }
 
@@ -518,8 +545,32 @@ final class KeysView: UIView {
 
     private func frame(of key: Key) -> CGRect? {
         guard let row = layout.rows.firstIndex(where: { $0.contains(key) }) else { return nil }
-        return CGRect(x: CGFloat(key.x) * bounds.width, y: topInset + CGFloat(row) * rowHeight,
-                      width: CGFloat(key.width) * bounds.width, height: rowHeight)
+        let span = span(of: key)
+        return CGRect(x: span.x, y: topInset + CGFloat(row) * rowHeight, width: span.width, height: rowHeight)
+    }
+
+    /// Where a key stands across the view, in points. Split, each key keeps to its half and the
+    /// space key stretches over the gap.
+    private func span(of key: Key) -> (x: CGFloat, width: CGFloat) {
+        let width = bounds.width, start = CGFloat(key.x), end = CGFloat(key.x + key.width)
+        guard isSplit else { return (start * width, (end - start) * width) }
+        let gap = Self.splitGap
+        func left(_ x: CGFloat) -> CGFloat { x * (1 - gap) * width }
+        func right(_ x: CGFloat) -> CGFloat { (x * (1 - gap) + gap) * width }
+        if key.kind == .space { return (left(start), right(end) - left(start)) }
+        let isRight = (start + end) / 2 >= 0.4999
+        let from = isRight ? right(start) : left(start), to = isRight ? right(end) : left(end)
+        return (from, to - from)
+    }
+
+    /// A point across the view as a fraction of the layout's width.
+    private func layoutX(_ x: CGFloat) -> CGFloat {
+        let fraction = x / max(bounds.width, 1)
+        guard isSplit else { return fraction }
+        let gap = Self.splitGap
+        if fraction <= (1 - gap) / 2 { return fraction / (1 - gap) }
+        if fraction >= (1 + gap) / 2 { return (fraction - gap) / (1 - gap) }
+        return 0.5
     }
 
     private func jump(_ key: Key) {
@@ -637,9 +688,8 @@ final class KeysView: UIView {
             look.band(index).setFill()
             UIRectFill(index == 0 ? CGRect(x: 0, y: 0, width: band.width, height: band.maxY) : band)
             for key in row {
-                let frame = CGRect(x: CGFloat(key.x) * bounds.width, y: band.minY,
-                                   width: CGFloat(key.width) * bounds.width, height: rowHeight)
-                draw(key, in: frame)
+                let span = span(of: key)
+                draw(key, in: CGRect(x: span.x, y: band.minY, width: span.width, height: rowHeight))
             }
         }
     }

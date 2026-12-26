@@ -6,12 +6,16 @@ final class SettingsPanel: ListPanel {
     var onChange: (() -> Void)?
     var onForgetWords: (() -> Void)?
     var onAppearance: (() -> Void)?
+    /// Plays a sample of the sound or vibration just chosen.
+    var onTryFeedback: (() -> Void)?
+    var hasFullAccess: () -> Bool = { true }
 
     private let options = Settings.shared
     private let buttonList = UIStackView()
     private let sample = HeightSample()
 
-    init() {
+    init(hasFullAccess: @escaping () -> Bool = { true }) {
+        self.hasFullAccess = hasFullAccess
         super.init(title: "Настройки")
         build()
     }
@@ -33,10 +37,14 @@ final class SettingsPanel: ListPanel {
         sample.refresh()
         addSwitch("Строка с пробелом", options.showsBottomRow) { $0.showsBottomRow = $1 }
         addGliding()
+        addSwitch("Раздельная клавиатура", options.isSplit) { $0.isSplit = $1 }
+        addSwitch("Подсказка следующего слова", options.predicts) { $0.predicts = $1 }
         addSwitch("Автокоррекция", options.autocorrects) { $0.autocorrects = $1 }
         addSwitch("Заглавная в начале предложения", options.capitalizes) { $0.capitalizes = $1 }
         addSlider("Длина свайпа", Settings.swipeLengths, options.swipeLength) { $0.swipeLength = $1 }
         addSwitch("Свайп вверх листает вперёд", options.invertsSwipes) { $0.invertsSwipes = $1 }
+
+        addFeedback()
 
         let caption = UILabel()
         caption.text = "Кнопки на панели"
@@ -77,6 +85,52 @@ final class SettingsPanel: ListPanel {
             self.onChange?()
         }, for: .valueChanged)
         stack.addArrangedSubview(row("Одной рукой", sides))
+    }
+
+    private func addFeedback() {
+        let caption = UILabel()
+        caption.text = "Звук и вибрация"
+        caption.font = .boldSystemFont(ofSize: 16)
+        stack.addArrangedSubview(caption)
+        if !hasFullAccess() {
+            let note = UILabel()
+            note.text = "Работают только с «Полным доступом» в настройках iPhone: Основные → Клавиатура → Клавиатуры → Refleksy."
+            note.font = .systemFont(ofSize: 13)
+            note.textColor = .secondaryLabel
+            note.numberOfLines = 0
+            stack.addArrangedSubview(note)
+        }
+        addChoice("Звук", Settings.Sound.allCases.map(\.title), Settings.Sound.allCases.firstIndex(of: options.sound) ?? 0) {
+            $0.sound = Settings.Sound.allCases[$1]
+        }
+        addSlider("Громкость", Settings.percent, options.soundVolume) { $0.soundVolume = $1 }
+        addSwitch("Звук на свайпах", options.soundsOnSwipes) { $0.soundsOnSwipes = $1 }
+        addChoice("Вибрация", Settings.Haptic.allCases.map(\.title), Settings.Haptic.allCases.firstIndex(of: options.haptic) ?? 0) {
+            $0.haptic = Settings.Haptic.allCases[$1]
+        }
+        addSlider("Сила вибрации", Settings.percent, options.hapticStrength) { $0.hapticStrength = $1 }
+        addSwitch("Вибрация на клавишах", options.vibratesOnKeys) { $0.vibratesOnKeys = $1 }
+        addSwitch("Вибрация на свайпах", options.vibratesOnSwipes) { $0.vibratesOnSwipes = $1 }
+    }
+
+    /// A title over a row of choices: they are too wide to share a line.
+    private func addChoice(_ title: String, _ items: [String], _ selected: Int, _ apply: @escaping (Settings, Int) -> Void) {
+        let label = UILabel()
+        label.text = title
+        label.font = .systemFont(ofSize: 16)
+        let choice = UISegmentedControl(items: items)
+        choice.selectedSegmentIndex = selected
+        choice.accessibilityLabel = title
+        choice.addAction(UIAction { [weak self, weak choice] _ in
+            guard let self, let choice else { return }
+            apply(self.options, choice.selectedSegmentIndex)
+            self.onChange?()
+            self.onTryFeedback?()
+        }, for: .valueChanged)
+        let column = UIStackView(arrangedSubviews: [label, choice])
+        column.axis = .vertical
+        column.spacing = 6
+        stack.addArrangedSubview(column)
     }
 
     private func listButtons() {
@@ -138,7 +192,10 @@ final class SettingsPanel: ListPanel {
             self.sample.refresh()
         }, for: .valueChanged)
         // The keyboard itself, and this list with it, changes only at the end of the drag.
-        slider.addAction(UIAction { [weak self] _ in self?.onChange?() }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        slider.addAction(UIAction { [weak self] _ in
+            self?.onChange?()
+            if title == "Громкость" || title == "Сила вибрации" { self?.onTryFeedback?() }
+        }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
         stack.addArrangedSubview(row(title, slider))
     }
 

@@ -99,3 +99,66 @@ final class GlideTests: XCTestCase {
         XCTAssertEqual(field.textBeforeCursor, "Hello the world")
     }
 }
+
+final class NextWordTests: XCTestCase {
+    private func engine(_ field: FakeField) -> Engine {
+        let engine = makeEngine(field)
+        for language in Language.allCases {
+            var root = URL(fileURLWithPath: #filePath)
+            for _ in 0 ..< 4 { root.deleteLastPathComponent() }
+            let data = try? Data(contentsOf: root.appendingPathComponent("Dictionaries/\(language.rawValue)-pairs.txt"))
+            engine.install(NextWords(language: language, pairs: data))
+        }
+        engine.predicts = true
+        return engine
+    }
+
+    func testOffersAndPutsInTheNextWord() {
+        let field = FakeField(), engine = engine(field)
+        engine.typeWord("я")
+        XCTAssertEqual(engine.predictions, [], "nothing while a word is typed")
+        engine.space()
+        XCTAssertTrue(engine.predictions.contains("не"), "\(engine.predictions)")
+        let index = engine.predictions.firstIndex(of: "не")!
+        engine.predict(index)
+        XCTAssertEqual(field.textBeforeCursor, "Я не ")
+        XCTAssertFalse(engine.predictions.isEmpty, "one after another")
+        engine.nextOption()
+        XCTAssertNotEqual(field.textBeforeCursor, "Я не ", "the others are the choices of the word")
+        engine.previousOption()
+        XCTAssertEqual(field.textBeforeCursor, "Я не ")
+        engine.typeWord("з")
+        XCTAssertEqual(engine.predictions, [])
+    }
+
+    func testCapitalsAndOff() {
+        let field = FakeField(), engine = engine(field)
+        engine.typeWord("да")
+        engine.space()
+        engine.space()
+        XCTAssertEqual(field.textBeforeCursor, "Да. ")
+        XCTAssertEqual(engine.predictions, [], "no pair after a mark")
+        engine.predicts = false
+        engine.typeWord("я")
+        engine.space()
+        XCTAssertEqual(engine.predictions, [])
+    }
+
+    func testLearnsTheUsersPairs() {
+        let field = FakeField(), engine = engine(field)
+        let next = NextWords(language: .russian, pairs: nil)
+        engine.install(next)
+        for _ in 0 ..< 2 {
+            engine.typeWord("кот")
+            engine.space()
+            engine.typeWord("спит")
+            engine.space()
+        }
+        XCTAssertEqual(next.after("кот").first, "спит")
+        engine.typeWord("кот")
+        engine.space()
+        XCTAssertEqual(engine.predictions.first, "спит")
+        engine.forgetPairs()
+        XCTAssertEqual(next.after("кот"), [])
+    }
+}

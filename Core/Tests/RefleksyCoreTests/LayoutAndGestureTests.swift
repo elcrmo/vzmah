@@ -67,5 +67,9 @@ final class LayoutAndGestureTests: XCTestCase {
         XCTAssertEqual(GestureClassifier.pairSwipe((50, 40), (45, 10)), .right)
         XCTAssertEqual(GestureClassifier.pairSwipe((-50, 4), (-45, 10)), .left)
         XCTAssertNil(GestureClassifier.pairSwipe((-50, 4), (45, 10)), "apart")
+        XCTAssertEqual(GestureClassifier.spread(left: (-50, 4), right: (45, 10)), true)
+        XCTAssertEqual(GestureClassifier.spread(left: (50, 4), right: (-45, 10)), false)
+        XCTAssertNil(GestureClassifier.spread(left: (50, 4), right: (45, 10)))
+        XCTAssertNil(GestureClassifier.spread(left: (-5, 40), right: (4, 50)))
     }
 }

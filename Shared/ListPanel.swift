@@ -59,6 +59,7 @@ class ListPanel: UIView {
     func addSwitch(_ title: String, _ value: Bool, _ apply: @escaping (Bool) -> Void) {
         let toggle = UISwitch()
         toggle.isOn = value
+        toggle.accessibilityLabel = title
         toggle.addAction(UIAction { [weak toggle] _ in
             if let toggle { apply(toggle.isOn) }
         }, for: .valueChanged)

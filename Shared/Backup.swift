@@ -28,6 +28,18 @@ enum Backup {
             .appendingPathComponent("words-\(language.rawValue).json")
     }
 
+    static func pairsURL(_ language: Language) -> URL? {
+        wordsURL(language)?.deletingLastPathComponent().appendingPathComponent("pairs-\(language.rawValue).json")
+    }
+
+    /// The files in the copy, by their name in it. Learned words keep the name they had before pairs came.
+    private static var files: [(name: String, url: URL)] {
+        Language.allCases.flatMap { language in
+            [(language.rawValue, wordsURL(language)), ("pairs-\(language.rawValue)", pairsURL(language))]
+                .compactMap { name, url in url.map { (name, $0) } }
+        }
+    }
+
     /// Brings the copy back if this is the first run after an install.
     static func restoreIfNeeded(into store: UserDefaults) {
         #if targetEnvironment(simulator)
@@ -38,9 +50,8 @@ enum Backup {
         guard let content = read() else { return }
         let settings = (try? PropertyListSerialization.propertyList(from: content.settings, format: nil)) as? [String: Any]
         for (key, value) in settings ?? [:] where store.object(forKey: key) == nil { store.set(value, forKey: key) }
-        for language in Language.allCases {
-            guard let data = content.words[language.rawValue], let url = wordsURL(language),
-                  !FileManager.default.fileExists(atPath: url.path) else { continue }
+        for (name, url) in files {
+            guard let data = content.words[name], !FileManager.default.fileExists(atPath: url.path) else { continue }
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
         }
@@ -74,9 +85,7 @@ enum Backup {
         settings = settings.filter { item in !["NS", "Apple", "com.apple", "PK"].contains { item.key.hasPrefix($0) } }
         guard let data = try? PropertyListSerialization.data(fromPropertyList: settings, format: .binary, options: 0) else { return nil }
         var words: [String: Data] = [:]
-        for language in Language.allCases {
-            words[language.rawValue] = wordsURL(language).flatMap { try? Data(contentsOf: $0) }
-        }
+        for (name, url) in files { words[name] = try? Data(contentsOf: url) }
         return Content(settings: data, words: words)
     }
 
@@ -91,7 +100,7 @@ enum Backup {
     /// What removing the app does, for the tests.
     private static func eraseAll(_ store: UserDefaults) {
         store.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? "")
-        for url in Language.allCases.compactMap(wordsURL) { try? FileManager.default.removeItem(at: url) }
+        for (_, url) in files { try? FileManager.default.removeItem(at: url) }
     }
     #endif
 }

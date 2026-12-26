@@ -240,9 +240,41 @@ final class GestureTests: XCTestCase {
         saveScreenshot("emoji")
         app.staticTexts["😀"].tap()
         XCTAssertEqual(text, "Дом Дом😀")
+        app.buttons["Люди"].tap()
+        XCTAssertTrue(app.staticTexts["👋"].waitForExistence(timeout: 5))
+        app.staticTexts["👋"].press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Оттенок 3"].waitForExistence(timeout: 5))
+        saveScreenshot("emoji-tones")
+        app.buttons["Оттенок 3"].tap()
+        XCTAssertEqual(text, "Дом Дом😀👋🏽")
+        // The tone is remembered.
+        XCTAssertTrue(app.staticTexts["👋🏽"].waitForExistence(timeout: 5))
         swipe(from: middle, dx: 0, dy: 90)
         type("я")
-        XCTAssertTrue(text.lowercased().hasSuffix("😀я"), text)
+        XCTAssertTrue(text.lowercased().hasSuffix("👋🏽я"), text)
+    }
+
+    func testNextWordsAndSplit() {
+        type("я")
+        swipe(from: middle, dx: 90, dy: 0)
+        let offered = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Следующее слово'")).firstMatch
+        XCTAssertTrue(offered.waitForExistence(timeout: 5))
+        saveScreenshot("next-words")
+        offered.tap()
+        XCTAssertTrue(text.hasPrefix("Я ") && text.hasSuffix(" ") && text.split(separator: " ").count == 2, text)
+        swipe(from: middle, dx: -90, dy: 0)
+        swipe(from: middle, dx: -90, dy: 0)
+        XCTAssertEqual(text, "")
+        // Split, each half keeps its letters: д on the right, а on the left.
+        point(0.07, 3).press(forDuration: 0.9)
+        XCTAssertTrue(app.switches["Раздельная клавиатура"].waitForExistence(timeout: 5))
+        app.switches["Раздельная клавиатура"].tap()
+        app.buttons["Готово"].tap()
+        point(0.2 + 0.8 * 8.5 / 11, 1).tap()
+        point(0.8 * 3.5 / 11, 1).tap()
+        swipe(from: point(0.8 * 3.5 / 11, 1), dx: 90, dy: 0)
+        XCTAssertEqual(text, "Да ")
+        saveScreenshot("split")
     }
 
     func testGlassAndPhoto() {

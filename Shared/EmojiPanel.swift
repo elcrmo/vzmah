@@ -11,6 +11,30 @@ final class EmojiPanel: UIView {
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
         return text.split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
     }()
+    /// The emoji that come in skin tones.
+    private static let toneBases: Set<String> = {
+        guard let url = Bundle.main.url(forResource: "emoji-tones", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
+    }()
+
+    /// The tone goes right after the first character, in place of a variation selector there.
+    static func toned(_ emoji: String, _ tone: Int) -> String {
+        guard (1 ... 5).contains(tone), let first = emoji.unicodeScalars.first,
+              let modifier = Unicode.Scalar(0x1F3FA + tone) else { return emoji }
+        var rest = Array(emoji.unicodeScalars.dropFirst())
+        if rest.first == "\u{FE0F}" { rest.removeFirst() }
+        var scalars = String.UnicodeScalarView()
+        scalars.append(first)
+        scalars.append(modifier)
+        scalars.append(contentsOf: rest)
+        return String(scalars)
+    }
+
+    private func shown(_ emoji: String) -> String {
+        Self.toneBases.contains(emoji) ? Self.toned(emoji, Settings.shared.emojiTones[emoji] ?? 0) : emoji
+    }
+
     /// Recent ones first, then the categories in the order of emoji.txt.
     private static let tabs = [
         ("clock", "Недавние"), ("face.smiling", "Смайлики"), ("person", "Люди"), ("pawprint", "Природа"),
@@ -39,9 +63,13 @@ final class EmojiPanel: UIView {
     private let flow = UICollectionViewFlowLayout()
     private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: flow)
     private var tabButtons: [UIButton] = []
+    private let theme: Theme
+    /// The skin tones of one emoji, while a finger holds it.
+    private var tones: UIView?
 
     init(look: Look, lettersTitle: String) {
         let theme = look.theme
+        self.theme = theme
         super.init(frame: .zero)
         backgroundColor = look.band(0)
         flow.scrollDirection = .horizontal
@@ -79,6 +107,9 @@ final class EmojiPanel: UIView {
             bar.bottomAnchor.constraint(equalTo: bottomAnchor),
             bar.heightAnchor.constraint(equalToConstant: 42),
         ])
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        hold.minimumPressDuration = 0.4
+        grid.addGestureRecognizer(hold)
         let close = UISwipeGestureRecognizer(target: self, action: #selector(swipedDown))
         close.direction = .down
         close.delegate = self
@@ -99,6 +130,53 @@ final class EmojiPanel: UIView {
     }
 
     @objc private func swipedDown() { onClose?() }
+
+    @objc private func held(_ hold: UILongPressGestureRecognizer) {
+        guard hold.state == .began, let path = grid.indexPathForItem(at: hold.location(in: grid)),
+              let cell = grid.cellForItem(at: path) else { return }
+        let base = sections[path.section][path.item]
+        guard Self.toneBases.contains(base) else { return }
+        showTones(of: base, over: cell.convert(cell.bounds, to: self))
+    }
+
+    private func showTones(of base: String, over place: CGRect) {
+        hideTones()
+        let row = UIStackView()
+        row.distribution = .fillEqually
+        row.backgroundColor = theme[.row3].withAlphaComponent(1)
+        row.layer.cornerRadius = 10
+        row.layer.shadowOpacity = 0.25
+        row.layer.shadowRadius = 6
+        let chosen = Settings.shared.emojiTones[base] ?? 0
+        for tone in 0 ... 5 {
+            let emoji = Self.toned(base, tone)
+            let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
+                Settings.shared.emojiTones[base] = tone == 0 ? nil : tone
+                self?.hideTones()
+                self?.grid.reloadData()
+                self?.onPick?(emoji)
+            })
+            button.setTitle(emoji, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 28)
+            button.accessibilityLabel = tone == 0 ? "Без оттенка" : "Оттенок \(tone)"
+            if tone == chosen {
+                button.backgroundColor = theme[.pressedKey]
+                button.layer.cornerRadius = 8
+            }
+            row.addArrangedSubview(button)
+        }
+        let width = min(6 * 44, bounds.width - 8), height: CGFloat = 46
+        let x = min(max(place.midX - width / 2, 4), bounds.width - width - 4)
+        let y = place.minY - height - 4 >= 0 ? place.minY - height - 4 : place.maxY + 4
+        row.frame = CGRect(x: x, y: y, width: width, height: height)
+        addSubview(row)
+        tones = row
+    }
+
+    private func hideTones() {
+        tones?.removeFromSuperview()
+        tones = nil
+    }
 
     private func open(_ section: Int) {
         guard let place = grid.layoutAttributesForItem(at: IndexPath(item: 0, section: section)) else { return }
@@ -137,16 +215,20 @@ extension EmojiPanel: UICollectionViewDataSource, UICollectionViewDelegate, UIGe
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "emoji", for: indexPath)
-        (cell as? Cell)?.label.text = sections[indexPath.section][indexPath.item]
+        (cell as? Cell)?.label.text = shown(sections[indexPath.section][indexPath.item])
         return cell
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: true)
-        onPick?(sections[indexPath.section][indexPath.item])
+        hideTones()
+        onPick?(shown(sections[indexPath.section][indexPath.item]))
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { markTab() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        markTab()
+        hideTones()
+    }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

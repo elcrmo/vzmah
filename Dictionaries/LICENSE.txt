@@ -6,6 +6,10 @@ CC BY-SA 4.0. See scripts/build_dictionaries.py.
 Rarer and newer words come from https://github.com/rspeer/wordfreq 3.1.1 (data under
 CC BY-SA 4.0), checked against OpenCorpora (http://opencorpora.org, CC BY-SA) through
 pymorphy3. See scripts/extend_dictionaries.py.
+ru-pairs.txt and en-pairs.txt, the word pairs for the next-word suggestions, are derived from
+https://github.com/orgtre/google-books-ngram-frequency (Google Books Ngram data), licensed under
+CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Changes: lower case, filtered to words in
+each alphabet. emoji-tones.txt was worked out with the emoji package (BSD). See scripts/build_pairs.py.
 The capitals of English names come from SCOWL (http://wordlist.sourceforge.net), Copyright
 2000-2011 by Kevin Atkinson; permission to use, copy, modify, distribute and sell these word lists
 for any purpose is granted without fee, provided this notice appears; provided "as is" without

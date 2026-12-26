@@ -13,6 +13,16 @@ public enum GestureClassifier {
         return dy > 0 ? .down : .up
     }
 
+    /// Two fingers going sideways apart (true) or towards each other (false). `left` began further left.
+    public static func spread(left: (dx: Float, dy: Float), right: (dx: Float, dy: Float),
+                              threshold: Float = usualLength) -> Bool? {
+        let a = swipe(dx: left.dx, dy: left.dy, threshold: threshold)
+        let b = swipe(dx: right.dx, dy: right.dy, threshold: threshold)
+        if a == .left, b == .right { return true }
+        if a == .right, b == .left { return false }
+        return nil
+    }
+
     /// Two fingers moving the same way together. Nil for anything else.
     public static func pairSwipe(_ first: (dx: Float, dy: Float), _ second: (dx: Float, dy: Float),
                                  threshold: Float = usualLength) -> Swipe? {

@@ -16,7 +16,7 @@ targets:
   Refleksy:
     type: application
     platform: iOS
-    sources: [App, Shared, {path: Dictionaries, buildPhase: resources}, {path: Fonts, buildPhase: resources}]
+    sources: [App, Shared, {path: Dictionaries, buildPhase: resources}, {path: Fonts, buildPhase: resources}, {path: Sounds, buildPhase: resources}]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.refleksy.keyboard
@@ -34,7 +34,7 @@ targets:
   RefleksyKeyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard, Shared, {path: Dictionaries, buildPhase: resources}, {path: Fonts, buildPhase: resources}]
+    sources: [Keyboard, Shared, {path: Dictionaries, buildPhase: resources}, {path: Fonts, buildPhase: resources}, {path: Sounds, buildPhase: resources}]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.refleksy.keyboard.extension

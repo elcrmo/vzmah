@@ -49,6 +49,7 @@ final class KeyboardRootView: UIInputView {
     private let keys = KeysView()
     private let words = WordsView()
     private let quickPanel = QuickPanel()
+    private let feedback = Feedback()
     /// The keys, the words and the panel: narrower than the keyboard when it is for one hand.
     private let content = UILayoutGuide()
     private var contentLeft: NSLayoutConstraint!
@@ -139,6 +140,11 @@ final class KeyboardRootView: UIInputView {
         quickPanel.onButton = { [weak self] in self?.perform($0) }
         quickPanel.onAdd = { [weak self] in self?.addQuickButton() }
         quickPanel.onDigit = { [weak self] digit in self?.edit { $0.type(digit) } }
+        quickPanel.onWord = { [weak self] index in
+            self?.feedback.play(.other)
+            self?.edit { $0.predict(index) }
+        }
+        feedback.hasFullAccess = { [weak self] in self?.hasFullAccess() ?? false }
         let hide = UISwipeGestureRecognizer(target: self, action: #selector(hideQuickPanel))
         hide.direction = .down
         hide.numberOfTouchesRequired = 2
@@ -155,7 +161,12 @@ final class KeyboardRootView: UIInputView {
                 guard let url = Bundle.main.url(forResource: language.rawValue, withExtension: "txt"),
                       let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { continue }
                 let lexicon = Lexicon(language: language, data: data)
+                let pairs = Bundle.main.url(forResource: "\(language.rawValue)-pairs", withExtension: "txt")
+                    .flatMap { try? Data(contentsOf: $0) }
+                let next = NextWords(language: language, pairs: pairs, url: Backup.pairsURL(language))
+                next.onSave = Backup.saveSoon
                 DispatchQueue.main.async {
+                    self?.engine.install(next)
                     self?.engine.install(lexicon)
                     self?.refresh()
                 }
@@ -189,6 +200,7 @@ final class KeyboardRootView: UIInputView {
 
     private func refresh() {
         keys.shift = engine.shift
+        quickPanel.showWords(engine.predicts ? engine.predictions : [])
         words.show(engine.bar, notice: newShortcut == nil ? message ?? engine.notice : "Нажми клавишу для ярлыка")
         if engine.notice != nil { hideNotice(after: 0.5) }
     }
@@ -217,6 +229,7 @@ final class KeyboardRootView: UIInputView {
     private func move(to side: Settings.Side) {
         guard options.side != side else { return }
         options.side = side
+        feedback.play(.swipe)
         applyOptions()
         rebuildLayout()
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.layoutIfNeeded() }
@@ -258,6 +271,8 @@ final class KeyboardRootView: UIInputView {
     private func applyOptions() {
         engine.autocorrects = options.autocorrects && traits.autocorrects
         engine.capitalization = options.capitalizes ? traits.capitalization : .none
+        // Offered on the panel, so only while it is there.
+        engine.predicts = options.predicts && options.showsQuickPanel && traits.kind == .text
         engine.optionsChanged()
         let look = Look(options)
         words.apply(look)
@@ -274,6 +289,7 @@ final class KeyboardRootView: UIInputView {
         keys.page = page
         keys.language = engine.language
         keys.glides = glides
+        keys.isSplit = options.isSplit && options.side == .both
         keys.layout = Layout.make(language: engine.language, page: page, showsGlobe: showsGlobe,
                                   showsBottomRow: showsBottomRow, field: traits.kind)
         keys.carryTouchesOver()
@@ -338,12 +354,16 @@ final class KeyboardRootView: UIInputView {
     }
 
     private func showSettings() {
-        let settings = SettingsPanel()
+        let settings = SettingsPanel(hasFullAccess: hasFullAccess)
+        settings.onTryFeedback = { [weak self] in self?.feedback.play(.letter) }
         settings.onChange = { [weak self] in
             self?.applyOptions()
             self?.rebuildLayout()
         }
-        settings.onForgetWords = { [weak self] in self?.engine.personal.values.forEach { $0.removeAll() } }
+        settings.onForgetWords = { [weak self] in
+            self?.engine.personal.values.forEach { $0.removeAll() }
+            self?.engine.forgetPairs()
+        }
         settings.onClose = { [weak self] in
             guard let self else { return }
             self.dismissOverlay(message: self.showsBottomRow ? nil : "Символы: свайп вправо на shift")
@@ -409,7 +429,7 @@ final class KeyboardRootView: UIInputView {
     private func setQuickPanel(shown: Bool) {
         guard options.showsQuickPanel != shown else { return }
         options.showsQuickPanel = shown
-        updateHeight()
+        applyOptions()
     }
 
     private func addQuickButton() {
@@ -501,8 +521,27 @@ extension KeyboardRootView: KeysViewDelegate {
         edit { $0.type(alternate) }
     }
 
+    func keysView(_ view: KeysView, touched key: Key) {
+        feedback.prepare()
+        switch key.kind {
+        case .character: feedback.play(.letter)
+        case .backspace: feedback.play(.delete)
+        default: feedback.play(.other)
+        }
+    }
+
+    func keysView(_ view: KeysView, spreadApart: Bool) {
+        guard options.isSplit != spreadApart || options.side != .both else { return }
+        options.isSplit = spreadApart
+        if options.side != .both { options.side = .both }
+        feedback.play(.swipe)
+        applyOptions()
+        rebuildLayout()
+    }
+
     func keysView(_ view: KeysView, swiped swipe: Swipe, from key: Key) {
         if takeForShortcut(nil) { return }
+        feedback.play(.swipe)
         if swipe == .down, case .character(let c) = key.kind, let text = options.shortcuts[String(c)] {
             return edit { $0.insert(text) }
         }
@@ -551,6 +590,7 @@ extension KeyboardRootView: KeysViewDelegate {
 
     func keysView(_ view: KeysView, glidedAlong way: [KeyPoint]) {
         if takeForShortcut(nil) { return }
+        feedback.play(.swipe)
         edit { $0.glide(along: way) }
     }
 
