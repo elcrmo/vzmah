@@ -275,6 +275,11 @@ final class GestureTests: XCTestCase {
         swipe(from: point(0.8 * 3.5 / 11, 1), dx: 90, dy: 0)
         XCTAssertEqual(text, "Да ")
         saveScreenshot("split")
+        // The next tests on this simulator expect whole rows.
+        point(0.07, 3).press(forDuration: 0.9)
+        XCTAssertTrue(app.switches["Раздельная клавиатура"].waitForExistence(timeout: 5))
+        app.switches["Раздельная клавиатура"].tap()
+        app.buttons["Готово"].tap()
     }
 
     func testGlassAndPhoto() {
