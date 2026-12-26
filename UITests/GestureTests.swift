@@ -150,22 +150,25 @@ final class GestureTests: XCTestCase {
     }
 
     func testOneHand() {
-        // The keys take the right 82% of the width, and words are drawn at once.
+        // The keys take the right 82% of the width.
         func narrow(_ column: CGFloat, _ row: CGFloat) -> XCUICoordinate { point(0.18 + 0.82 * (column + 0.5) / 11, row) }
-        app.buttons["Настройки"].tap()
-        XCTAssertTrue(app.buttons["Справа"].waitForExistence(timeout: 5))
-        app.buttons["Справа"].tap()
-        app.buttons["Готово"].tap()
+        swipe(from: point(0.92, 3), dx: 0, dy: -70)
         XCTAssertTrue(app.buttons["Во всю ширину"].waitForExistence(timeout: 5))
         saveScreenshot("one-hand")
-        glide(from: narrow(8, 1), to: narrow(3, 1))
-        XCTAssertEqual(text, "Да")
+        narrow(8, 1).tap()
+        narrow(3, 1).tap()
+        swipe(from: narrow(5, 1), dx: 90, dy: 0)
+        XCTAssertEqual(text, "Да ", "swipes stay as they are")
         // Far from the arrow: the whole free side counts.
         app.buttons["Во всю ширину"].coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.1)).tap()
         type("я")
         swipe(from: middle, dx: 90, dy: 0)
         XCTAssertEqual(text, "Да я ")
         saveScreenshot("full-width")
+        swipe(from: point(0.07, 3), dx: 0, dy: -70)
+        XCTAssertTrue(app.buttons["Во всю ширину"].waitForExistence(timeout: 5))
+        saveScreenshot("left-hand")
+        app.buttons["Во всю ширину"].tap()
     }
 
     func testHolds() {

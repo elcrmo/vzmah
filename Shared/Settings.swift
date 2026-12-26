@@ -22,7 +22,7 @@ final class Settings {
         Backup.restoreIfNeeded(into: store)
         store.register(defaults: [
             "rowHeight": 54, "letterSize": 23, "wordSize": 11, "letterWeight": 3, "wordWeight": 3, "autocorrects": true,
-            "panelHeight": 30, "glides": false, "glidesAtSide": true, "swipeLength": GestureClassifier.usualLength, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
+            "panelHeight": 30, "glides": false, "swipeLength": GestureClassifier.usualLength, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
             "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
     }
@@ -138,10 +138,10 @@ final class Settings {
         get { Side(rawValue: store.string(forKey: "side") ?? "") ?? .both }
         set { store.set(newValue.rawValue, forKey: "side") }
     }
-    /// Whether words are drawn without lifting the finger. One hand and two have a choice each.
+    /// Whether words are drawn without lifting the finger.
     var glides: Bool {
-        get { store.bool(forKey: side == .both ? "glides" : "glidesAtSide") }
-        set { store.set(newValue, forKey: side == .both ? "glides" : "glidesAtSide") }
+        get { store.bool(forKey: "glides") }
+        set { store.set(newValue, forKey: "glides") }
     }
     var showsBottomRow: Bool {
         get { store.bool(forKey: "showsBottomRow") }

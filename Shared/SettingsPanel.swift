@@ -71,10 +71,9 @@ final class SettingsPanel: ListPanel {
 
         let sides = UISegmentedControl(items: ["Слева", "Нет", "Справа"])
         sides.selectedSegmentIndex = Settings.Side.allCases.firstIndex(of: options.side) ?? 1
-        sides.addAction(UIAction { [weak self, weak sides, weak toggle] _ in
+        sides.addAction(UIAction { [weak self, weak sides] _ in
             guard let self, let sides else { return }
             self.options.side = Settings.Side.allCases[sides.selectedSegmentIndex]
-            toggle?.setOn(self.options.glides, animated: true)
             self.onChange?()
         }, for: .valueChanged)
         stack.addArrangedSubview(row("Одной рукой", sides))

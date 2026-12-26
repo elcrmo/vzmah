@@ -508,6 +508,9 @@ extension KeyboardRootView: KeysViewDelegate {
         }
         switch (key.kind, swipe) {
         case (.space, _) where glides: break
+        // The corner keys push the keyboard to their side, and back.
+        case (.page, .up): return move(to: options.side == .both ? .left : .both)
+        case (.enter, .up): return move(to: options.side == .both ? .right : .both)
         case (.backspace, .left): return showEmoji()
         case (.space, .left), (.space, .right), (.shift, .up): return switchLanguage()
         case (.shift, .right): return show(.numbers)
