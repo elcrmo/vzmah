@@ -16,8 +16,7 @@ final class GestureTests: XCTestCase {
         }
         if name.contains("Appearance") { app.launchArguments += ["-highlightsKeys", "YES"] }
         // A test that failed half way may have left a mode on for the tests after it.
-        if !name.contains("Gliding") { app.launchArguments += ["-glides", "NO"] }
-        if !name.contains("Split") { app.launchArguments += ["-isSplit", "NO"] }
+        app.launchArguments += ["-resetsModes", "YES"]
         app.launch()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
         // The keyboard slides in and loads its dictionaries. On a cold simulator that takes a while.
@@ -134,6 +133,7 @@ final class GestureTests: XCTestCase {
     func testHoldingShiftTogglesGliding() {
         let space = point(0.48, 3)
         shift.press(forDuration: 0.9)
+        _ = app.staticTexts["Веди палец по буквам"].waitForExistence(timeout: 3)
         glide(from: letter(8, 1), to: letter(3, 1))
         XCTAssertEqual(text, "Да")
         glide(from: letter(5, 0), to: letter(4, 0))
@@ -195,6 +195,8 @@ final class GestureTests: XCTestCase {
         saveScreenshot("button-maker")
         app.buttons["envelope"].tap()
         swipe(from: middle, dx: 90, dy: 0)
+        // After a space the next words cover the buttons; the last of them brings the buttons back.
+        app.buttons["Кнопки"].tap()
         app.buttons["Дом"].tap()
         XCTAssertEqual(text, "Дом Дом")
         saveScreenshot("panel")

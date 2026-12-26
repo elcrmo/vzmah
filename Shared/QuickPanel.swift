@@ -65,6 +65,9 @@ final class QuickPanel: UIView {
     private let pages = UIStackView()
     /// Words likely to come next, over the buttons while they are offered.
     private let words = UIStackView()
+    /// Words put away with the buttons key; they stay away until others are offered.
+    private var dismissed: [String] = []
+    private var shownWords: [String] = []
     private var buttons: [QuickButton] = []
     private var look = Look(Settings.shared)
     private var fullHeight: NSLayoutConstraint!
@@ -79,7 +82,6 @@ final class QuickPanel: UIView {
         pager.translatesAutoresizingMaskIntoConstraints = false
         pages.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pager)
-        words.distribution = .fillEqually
         words.translatesAutoresizingMaskIntoConstraints = false
         words.isHidden = true
         addSubview(words)
@@ -128,9 +130,14 @@ final class QuickPanel: UIView {
     }
 
     func showWords(_ offered: [String]) {
-        let shown = words.arrangedSubviews.compactMap { ($0 as? UIButton)?.title(for: .normal) }
-        guard offered != shown || words.isHidden != offered.isEmpty else { return }
+        if offered != dismissed { dismissed = [] }
+        let offered = offered == dismissed ? [] : offered
+        guard offered != shownWords || words.isHidden != offered.isEmpty else { return }
+        shownWords = offered
         words.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let row = UIStackView()
+        row.distribution = .fillEqually
+        words.addArrangedSubview(row)
         for (index, word) in offered.enumerated() {
             let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in self?.onWord?(index) })
             button.setTitle(word, for: .normal)
@@ -138,7 +145,19 @@ final class QuickPanel: UIView {
             button.titleLabel?.adjustsFontSizeToFitWidth = true
             button.tintColor = look.theme[.letters]
             button.accessibilityLabel = "Следующее слово: \(word)"
-            words.addArrangedSubview(button)
+            row.addArrangedSubview(button)
+        }
+        if !offered.isEmpty {
+            // The user's own buttons stay one tap away.
+            let back = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
+                self?.dismissed = offered
+                self?.showWords(offered)
+            })
+            back.setImage(UIImage(systemName: "square.grid.2x2", withConfiguration: UIImage.SymbolConfiguration(pointSize: symbolSize - 2)), for: .normal)
+            back.tintColor = look.theme[.letters]
+            back.accessibilityLabel = "Кнопки"
+            back.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            words.addArrangedSubview(back)
         }
         words.isHidden = offered.isEmpty
         words.backgroundColor = look.band(0)

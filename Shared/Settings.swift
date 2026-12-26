@@ -59,6 +59,10 @@ final class Settings {
             "panelHeight": 30, "glides": false, "predicts": true, "isSplit": false, "sound": Sound.off.rawValue, "soundVolume": 60, "soundsOnSwipes": false, "haptic": Haptic.off.rawValue, "hapticStrength": 60, "vibratesOnKeys": true, "vibratesOnSwipes": true, "swipeLength": GestureClassifier.usualLength, "tint": 35, "blur": 0, "jump": 70, "highlightsKeys": false, "hasGlassKeys": false,
             "capitalizes": true, "invertsSwipes": false, "showsBottomRow": true, "showsQuickPanel": true, "language": Language.russian.rawValue,
         ])
+        #if targetEnvironment(simulator)
+        // For the tests: a test that failed half way may have left a mode on.
+        if store.bool(forKey: "resetsModes") { ["glides", "isSplit", "side"].forEach(store.removeObject) }
+        #endif
     }
 
     var rowHeight: Float {
